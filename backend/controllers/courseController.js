@@ -89,7 +89,10 @@ const getCourseById = async (req, res, next) => {
       return res.status(403).json({ message: 'You can only view your own courses' });
     }
 
-    if (req.user.role === 'student' && course.accessType !== 'free') {
+    if (
+      req.user.role === 'student' &&
+      (course.status === 'archived' || course.accessType !== 'free')
+    ) {
       const enrollment = await Enrollment.findOne({
         student: req.user._id,
         course: course._id,

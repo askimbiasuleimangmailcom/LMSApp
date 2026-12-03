@@ -19,6 +19,7 @@ const discussionPostSchema = new mongoose.Schema(
       required: true,
     },
     content: { type: String, required: true, trim: true, maxlength: 5000 },
+    deletedAt: { type: Date, default: null },
   },
   { timestamps: true }
 );

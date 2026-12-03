@@ -42,6 +42,9 @@ function Navbar() {
         {(!isAuthenticated || user?.role === 'student') && (
           <NavLink className={navLinkClass} to="/courses" onClick={closeMenu}>Courses</NavLink>
         )}
+        {user?.role === 'student' && (
+          <NavLink className={navLinkClass} to="/courses/cart" onClick={closeMenu}>Course cart</NavLink>
+        )}
         {isAuthenticated ? (
           <>
             <NavLink className={navLinkClass} to="/account/security" onClick={closeMenu}>Security</NavLink>

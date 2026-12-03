@@ -12,6 +12,38 @@ const paymentSchema = new mongoose.Schema(
       ref: 'Course',
       required: true,
     },
+    items: [{
+      course: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Course',
+        required: true,
+      },
+      courseTitle: {
+        type: String,
+        required: true,
+        maxlength: 150,
+      },
+      accessType: {
+        type: String,
+        enum: ['one_time', 'subscription'],
+        required: true,
+      },
+      subscriptionDays: {
+        type: Number,
+        default: null,
+        min: 1,
+      },
+      amountKes: {
+        type: Number,
+        required: true,
+        min: 1,
+        validate: Number.isInteger,
+      },
+    }],
+    lockedCourseIds: [{
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'Course',
+    }],
     courseTitle: {
       type: String,
       required: true,
@@ -95,6 +127,16 @@ paymentSchema.index({ student: 1, course: 1, createdAt: -1 });
 paymentSchema.index(
   { student: 1, course: 1 },
   { unique: true, partialFilterExpression: { status: 'pending' } }
+);
+paymentSchema.index(
+  { student: 1, lockedCourseIds: 1 },
+  {
+    unique: true,
+    partialFilterExpression: {
+      status: 'pending',
+      lockedCourseIds: { $exists: true },
+    },
+  }
 );
 paymentSchema.index({ checkoutRequestId: 1 }, { unique: true, sparse: true });
 paymentSchema.index({ receiptNumber: 1 }, { unique: true, sparse: true });

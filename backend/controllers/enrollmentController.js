@@ -114,7 +114,7 @@ const markLessonComplete = async (req, res, next) => {
       return res.status(400).json({ message: 'Invalid course or lesson ID' });
     }
 
-    const course = await Course.findById(courseId).select('accessType lessons');
+    const course = await Course.findById(courseId).select('status accessType lessons');
     if (!course) {
       return res.status(404).json({ message: 'Course not found' });
     }
@@ -170,7 +170,7 @@ const getCourseProgress = async (req, res, next) => {
     }
 
     const [course, enrollment] = await Promise.all([
-      Course.findById(courseId).select('title accessType lessons'),
+      Course.findById(courseId).select('title status accessType lessons'),
       Enrollment.findOne({ student: req.user._id, course: courseId }),
     ]);
 

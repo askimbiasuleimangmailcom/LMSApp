@@ -68,6 +68,10 @@ function CourseDetails() {
           setMessage('Payment confirmed. Your course is now unlocked.')
           return
         }
+        if (['failed', 'cancelled', 'expired'].includes(data.payment.status)) {
+          setMessage('')
+          return
+        }
         timeout = setTimeout(poll, 3000)
       } catch (error) {
         if (!active) return
@@ -261,8 +265,10 @@ function CourseDetails() {
               {courseAccess.accessExpiresAt && (
                 <p className="muted">Access expires {new Date(courseAccess.accessExpiresAt).toLocaleDateString()}.</p>
               )}
-              {payment?.status === 'failed' && (
-                <p className="muted">{payment.failureReason || 'The payment did not complete. You can try again.'}</p>
+              {['failed', 'cancelled', 'expired'].includes(payment?.status) && (
+                <p className="alert" role="status">
+                  {payment.status === 'expired' ? 'Not paid: the 5-minute payment window ended. Start a new payment to try again.' : payment.failureReason || 'The payment did not complete. You can try again.'}
+                </p>
               )}
               {course.status === 'archived' ? (
                 <p className="muted">This course is archived and no longer accepts new enrollments.</p>
@@ -323,6 +329,8 @@ function CourseDetails() {
                       ? 'Starting payment...'
                       : ['pending', 'processing'].includes(payment?.status)
                         ? 'Waiting for payment'
+                        : ['failed', 'cancelled', 'expired'].includes(payment?.status)
+                          ? 'Retry M-PESA payment'
                         : course.accessType === 'subscription' ? 'Subscribe with M-PESA' : 'Pay with M-PESA'}
                   </button>
                 </>

@@ -12,6 +12,7 @@ const {
 } = require('../controllers/paymentController');
 const {
   enrollInCourse,
+  getCourseProgress,
   getMyCourses,
   markLessonComplete,
 } = require('../controllers/enrollmentController');
@@ -193,6 +194,156 @@ test('a prior free enrollment does not bypass payment after a course becomes pai
   assert.equal(created, true);
 });
 
+test('multi-course checkout snapshots only selected paid courses and totals their prices', async (t) => {
+  const originalCourseFind = Course.find;
+  const originalEnrollmentFindOne = Enrollment.findOne;
+  const originalPaymentFindOne = Payment.findOne;
+  const originalPaymentUpdateMany = Payment.updateMany;
+  const originalPaymentCreate = Payment.create;
+  const originalAssertCredentials = mpesa.assertCredentials;
+  const courseIds = [
+    '0123456789abcdef01234567',
+    '1123456789abcdef01234567',
+  ];
+  let createdPayment;
+  Course.find = async () => [
+    {
+      _id: courseIds[0],
+      title: 'Course One',
+      status: 'published',
+      accessType: 'one_time',
+      priceKes: 500,
+    },
+    {
+      _id: courseIds[1],
+      title: 'Course Two',
+      status: 'published',
+      accessType: 'subscription',
+      subscriptionDays: 30,
+      priceKes: 400,
+    },
+  ];
+  Enrollment.findOne = async () => null;
+  Payment.updateMany = async () => {};
+  Payment.findOne = () => ({ sort: async () => null });
+  Payment.create = async (values) => {
+    createdPayment = values;
+    return {
+      ...values,
+      _id: 'payment-id',
+      status: 'pending',
+      createdAt: new Date(),
+    };
+  };
+  mpesa.assertCredentials = () => {};
+  t.after(() => {
+    Course.find = originalCourseFind;
+    Enrollment.findOne = originalEnrollmentFindOne;
+    Payment.findOne = originalPaymentFindOne;
+    Payment.updateMany = originalPaymentUpdateMany;
+    Payment.create = originalPaymentCreate;
+    mpesa.assertCredentials = originalAssertCredentials;
+  });
+
+  const res = response();
+  const paymentStartedAt = Date.now();
+  await startPayment({
+    body: { courseIds, method: 'paybill' },
+    user: { _id: 'student-id' },
+  }, res, (error) => { throw error; });
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(createdPayment.amountKes, 900);
+  const paymentWindowMs = createdPayment.expiresAt.getTime() - paymentStartedAt;
+  assert.ok(paymentWindowMs > 299000 && paymentWindowMs <= 300000);
+  assert.deepEqual(createdPayment.lockedCourseIds, courseIds);
+  assert.deepEqual(
+    createdPayment.items.map((item) => item.courseTitle),
+    ['Course One', 'Course Two'],
+  );
+  assert.equal(res.body.payment.courses.length, 2);
+});
+
+test('a successful M-PESA callback unlocks every and only course in that payment', async (t) => {
+  const originalPaymentFindOne = Payment.findOne;
+  const originalPaymentFindOneAndUpdate = Payment.findOneAndUpdate;
+  const originalEnrollmentUpdateOne = Enrollment.updateOne;
+  const originalEnrollmentFindOne = Enrollment.findOne;
+  const originalIsValidCallbackToken = mpesa.isValidCallbackToken;
+  const courseIds = [
+    '0123456789abcdef01234567',
+    '1123456789abcdef01234567',
+  ];
+  const payment = {
+    _id: 'payment-id',
+    student: 'student-id',
+    status: 'pending',
+    amountKes: 900,
+    accessType: 'one_time',
+    course: courseIds[0],
+    courseTitle: 'Course One',
+    subscriptionDays: null,
+    items: [
+      {
+        course: courseIds[0],
+        courseTitle: 'Course One',
+        accessType: 'one_time',
+        amountKes: 500,
+      },
+      {
+        course: courseIds[1],
+        courseTitle: 'Course Two',
+        accessType: 'subscription',
+        subscriptionDays: 30,
+        amountKes: 400,
+      },
+    ],
+    paidAt: new Date(),
+    save: async () => {},
+  };
+  const grantedCourseIds = [];
+  Payment.findOne = async () => payment;
+  Payment.findOneAndUpdate = async () => {
+    payment.status = 'paid';
+    payment.receiptNumber = 'ABC123';
+    return payment;
+  };
+  Enrollment.updateOne = async (filter) => {
+    grantedCourseIds.push(filter.course);
+  };
+  Enrollment.findOne = () => ({ select: async () => ({ accessExpiresAt: null }) });
+  mpesa.isValidCallbackToken = () => true;
+  t.after(() => {
+    Payment.findOne = originalPaymentFindOne;
+    Payment.findOneAndUpdate = originalPaymentFindOneAndUpdate;
+    Enrollment.updateOne = originalEnrollmentUpdateOne;
+    Enrollment.findOne = originalEnrollmentFindOne;
+    mpesa.isValidCallbackToken = originalIsValidCallbackToken;
+  });
+
+  const res = response();
+  await stkCallback({
+    query: { token: 'valid-token' },
+    body: {
+      Body: {
+        stkCallback: {
+          CheckoutRequestID: 'checkout-id',
+          ResultCode: 0,
+          CallbackMetadata: {
+            Item: [
+              { Name: 'Amount', Value: 900 },
+              { Name: 'MpesaReceiptNumber', Value: 'ABC123' },
+            ],
+          },
+        },
+      },
+    },
+  }, res, (error) => { throw error; });
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(grantedCourseIds, courseIds);
+});
+
 test('course content is hidden until a learner has course access', async (t) => {
   const originalFindById = Course.findById;
   const originalFindOne = Enrollment.findOne;
@@ -223,6 +374,84 @@ test('course content is hidden until a learner has course access', async (t) => 
   assert.equal(res.body.course.lessons[0].videoUrl, '');
   assert.equal(res.body.course.lessons[0].content, '');
   assert.deepEqual(res.body.course.lessons[0].objectives, []);
+});
+
+test('paid learner access persists across sessions but is disabled while a course is archived', async (t) => {
+  const originalFindById = Course.findById;
+  const originalEnrollmentFindOne = Enrollment.findOne;
+  const courseId = '0123456789abcdef01234567';
+  const lesson = {
+    _id: '1123456789abcdef01234567',
+    videoUrl: 'https://example.test/lesson.mp4',
+    content: 'Paid lesson content',
+    objectives: ['Learn something'],
+    keyTakeaways: ['Remember this'],
+  };
+  const courseData = {
+    _id: courseId,
+    status: 'archived',
+    accessType: 'one_time',
+    instructor: { _id: 'instructor-id' },
+    lessons: [lesson],
+  };
+  Course.findById = () => ({
+    populate: async () => ({
+      ...courseData,
+      lessons: [{ ...lesson }],
+    }),
+  });
+  Enrollment.findOne = async () => ({
+    accessType: 'one_time',
+    appliedPaymentIds: ['confirmed-payment-id'],
+  });
+  t.after(() => {
+    Course.findById = originalFindById;
+    Enrollment.findOne = originalEnrollmentFindOne;
+  });
+
+  const archivedResponse = response();
+  await getCourseById({
+    params: { id: courseId },
+    user: { _id: 'student-id', role: 'student' },
+  }, archivedResponse, (error) => { throw error; });
+  assert.equal(archivedResponse.body.course.lessons[0].content, '');
+
+  courseData.status = 'published';
+  const republishedResponse = response();
+  await getCourseById({
+    params: { id: courseId },
+    user: { _id: 'student-id', role: 'student' },
+  }, republishedResponse, (error) => { throw error; });
+  assert.equal(republishedResponse.body.course.lessons[0].content, 'Paid lesson content');
+});
+
+test('course progress is blocked when an administrator archives a paid course', async (t) => {
+  const originalFindById = Course.findById;
+  const originalEnrollmentFindOne = Enrollment.findOne;
+  Course.findById = () => ({
+    select: async () => ({
+      title: 'Archived course',
+      status: 'archived',
+      accessType: 'one_time',
+      lessons: [],
+    }),
+  });
+  Enrollment.findOne = async () => ({
+    accessType: 'one_time',
+    appliedPaymentIds: ['confirmed-payment-id'],
+  });
+  t.after(() => {
+    Course.findById = originalFindById;
+    Enrollment.findOne = originalEnrollmentFindOne;
+  });
+
+  const res = response();
+  await getCourseProgress({
+    params: { courseId: '0123456789abcdef01234567' },
+    user: { _id: 'student-id' },
+  }, res, (error) => { throw error; });
+
+  assert.equal(res.statusCode, 403);
 });
 
 test('a prior free enrollment does not expose a course after it becomes paid', async (t) => {
@@ -261,6 +490,7 @@ test('payment status requires payment for a legacy free enrollment on a paid cou
   const originalFindById = Course.findById;
   const originalEnrollmentFindOne = Enrollment.findOne;
   const originalPaymentFindOne = Payment.findOne;
+  const originalPaymentUpdateMany = Payment.updateMany;
   const courseId = '0123456789abcdef01234567';
   Course.findById = () => ({
     select: async () => ({ _id: courseId, accessType: 'subscription' }),
@@ -269,11 +499,13 @@ test('payment status requires payment for a legacy free enrollment on a paid cou
     accessType: 'free',
     appliedPaymentIds: [],
   });
+  Payment.updateMany = async () => {};
   Payment.findOne = () => ({ sort: async () => null });
   t.after(() => {
     Course.findById = originalFindById;
     Enrollment.findOne = originalEnrollmentFindOne;
     Payment.findOne = originalPaymentFindOne;
+    Payment.updateMany = originalPaymentUpdateMany;
   });
 
   const res = response();
@@ -283,6 +515,56 @@ test('payment status requires payment for a legacy free enrollment on a paid cou
   }, res, (error) => { throw error; });
 
   assert.equal(res.body.hasAccess, false);
+});
+
+test('course payment status expires an overdue request and returns not-paid feedback after reload', async (t) => {
+  const originalFindById = Course.findById;
+  const originalEnrollmentFindOne = Enrollment.findOne;
+  const originalPaymentFindOne = Payment.findOne;
+  const originalPaymentUpdateMany = Payment.updateMany;
+  const courseId = '0123456789abcdef01234567';
+  let expiredFilter;
+  const expiredPayment = {
+    _id: '1123456789abcdef01234567',
+    course: courseId,
+    courseTitle: 'Course',
+    accessType: 'one_time',
+    method: 'stk_push',
+    reference: 'LMSABC123',
+    amountKes: 500,
+    status: 'pending',
+    expiresAt: new Date(Date.now() - 1000),
+    failureReason: '',
+  };
+  Course.findById = () => ({
+    select: async () => ({ _id: courseId, status: 'published', accessType: 'one_time' }),
+  });
+  Enrollment.findOne = async () => null;
+  Payment.updateMany = async (filter, update) => {
+    expiredFilter = filter;
+    expiredPayment.status = update.$set.status;
+    expiredPayment.failureReason = update.$set.failureReason;
+  };
+  Payment.findOne = () => ({ sort: async () => expiredPayment });
+  t.after(() => {
+    Course.findById = originalFindById;
+    Enrollment.findOne = originalEnrollmentFindOne;
+    Payment.findOne = originalPaymentFindOne;
+    Payment.updateMany = originalPaymentUpdateMany;
+  });
+
+  const res = response();
+  await getCoursePaymentStatus({
+    params: { courseId },
+    user: { _id: 'student-id' },
+  }, res, (error) => { throw error; });
+
+  assert.equal(expiredFilter.status, 'pending');
+  assert.ok(expiredFilter.expiresAt.$lte instanceof Date);
+  assert.equal(expiredPayment.status, 'expired');
+  assert.equal(res.body.hasAccess, false);
+  assert.equal(res.body.pendingPayment.status, 'expired');
+  assert.match(res.body.pendingPayment.failureReason, /within 5 minutes/);
 });
 
 test('expired subscriptions cannot update lesson progress', async (t) => {
@@ -363,6 +645,29 @@ test('payment status lookup is restricted to the owning student', async (t) => {
     student: 'student-id',
   });
   assert.equal(res.statusCode, 404);
+});
+
+test('pending payment is automatically marked not paid after its five-minute window', async (t) => {
+  const originalFindOne = Payment.findOne;
+  let saved = false;
+  const payment = {
+    status: 'pending',
+    expiresAt: new Date(Date.now() - 1000),
+    save: async () => { saved = true; },
+  };
+  Payment.findOne = async () => payment;
+  t.after(() => { Payment.findOne = originalFindOne; });
+
+  const res = response();
+  await getPaymentStatus({
+    params: { paymentId: '0123456789abcdef01234567' },
+    user: { _id: 'student-id' },
+  }, res, (error) => { throw error; });
+
+  assert.equal(payment.status, 'expired');
+  assert.match(payment.failureReason, /within 5 minutes/);
+  assert.equal(saved, true);
+  assert.equal(res.body.payment.status, 'expired');
 });
 
 test('M-PESA callbacks reject requests without the shared callback token', async (t) => {

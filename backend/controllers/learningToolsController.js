@@ -14,6 +14,8 @@ const {
 
 const isValidId = (id) => typeof id === 'string' && /^[0-9a-fA-F]{24}$/.test(id);
 const isInstructor = (user) => user.role === 'instructor';
+const isAdmin = (user) => ['admin', 'superadmin'].includes(user.role);
+const canManageWorkspace = (user) => isInstructor(user) || isAdmin(user);
 const getFileName = (originalName) => (
   String(originalName || 'course-file.pdf').replace(/[\\/\r\n]/g, '').slice(0, 200) || 'course-file.pdf'
 );
@@ -23,7 +25,7 @@ const getCourseAccess = async (courseId, user, res) => {
     res.status(400).json({ message: 'A valid course ID is required' });
     return null;
   }
-  const course = await Course.findById(courseId).select('title instructor accessType');
+  const course = await Course.findById(courseId).select('title instructor status accessType');
   if (!course) {
     res.status(404).json({ message: 'Course not found' });
     return null;
@@ -101,8 +103,8 @@ const listAssignments = async (req, res, next) => {
 
 const createAssignment = async (req, res, next) => {
   try {
-    if (!isInstructor(req.user)) {
-      return res.status(403).json({ message: 'Only course instructors can create assignments' });
+    if (!canManageWorkspace(req.user)) {
+      return res.status(403).json({ message: 'Only instructors and administrators can manage assignments' });
     }
     const { courseId, title, instructions, dueAt, maxPoints = 100 } = req.body || {};
     const course = await getCourseAccess(courseId, req.user, res);
@@ -124,13 +126,89 @@ const createAssignment = async (req, res, next) => {
 
     const assignment = await Assignment.create({
       course: course._id,
-      instructor: req.user._id,
+      instructor: course.instructor,
       title: title.trim(),
       instructions: instructions.trim(),
       dueAt: parsedDate,
       maxPoints: parsedPoints,
     });
     return res.status(201).json({ assignment });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const updateAssignment = async (req, res, next) => {
+  try {
+    if (!canManageWorkspace(req.user)) {
+      return res.status(403).json({ message: 'Only instructors and administrators can edit assignments' });
+    }
+    const result = await getAssignmentForUser(req.params.assignmentId, req.user, res);
+    if (!result) return;
+    const { assignment } = result;
+    const { title, instructions, dueAt, maxPoints } = req.body || {};
+    if (title !== undefined) {
+      if (typeof title !== 'string' || !title.trim() || title.trim().length > 150) {
+        return res.status(400).json({ message: 'Assignment title is required and must be 150 characters or fewer' });
+      }
+      assignment.title = title.trim();
+    }
+    if (instructions !== undefined) {
+      if (typeof instructions !== 'string' || !instructions.trim() || instructions.trim().length > 5000) {
+        return res.status(400).json({ message: 'Assignment instructions are required and must be 5,000 characters or fewer' });
+      }
+      assignment.instructions = instructions.trim();
+    }
+    if (dueAt !== undefined) {
+      const parsedDate = new Date(dueAt);
+      if (!dueAt || Number.isNaN(parsedDate.getTime())) {
+        return res.status(400).json({ message: 'Enter a valid assignment due date' });
+      }
+      assignment.dueAt = parsedDate;
+    }
+    if (maxPoints !== undefined) {
+      const parsedPoints = Number(maxPoints);
+      if (!Number.isInteger(parsedPoints) || parsedPoints < 1 || parsedPoints > 10000) {
+        return res.status(400).json({ message: 'Maximum points must be a whole number between 1 and 10,000' });
+      }
+      const highestGrade = await AssignmentSubmission.findOne({
+        assignment: assignment._id,
+        points: { $gt: parsedPoints },
+      }).select('_id').lean();
+      if (highestGrade) {
+        return res.status(409).json({ message: 'Maximum points cannot be lower than an existing grade' });
+      }
+      assignment.maxPoints = parsedPoints;
+    }
+    await assignment.save();
+    return res.status(200).json({ assignment });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const deleteAssignment = async (req, res, next) => {
+  try {
+    if (!canManageWorkspace(req.user)) {
+      return res.status(403).json({ message: 'Only instructors and administrators can delete assignments' });
+    }
+    const result = await getAssignmentForUser(req.params.assignmentId, req.user, res);
+    if (!result) return;
+    const { assignment } = result;
+    const submissions = await AssignmentSubmission.find({ assignment: assignment._id })
+      .select('file.storageKey')
+      .lean();
+    await Promise.all([
+      AssignmentSubmission.deleteMany({ assignment: assignment._id }),
+      assignment.deleteOne(),
+    ]);
+    await Promise.all(submissions
+      .map((submission) => submission.file?.storageKey)
+      .filter(Boolean)
+      .map((storageKey) => removeLearningFile(storageKey).catch((error) => {
+        console.error(`Assignment file cleanup failed: ${error.code || error.name}`);
+      })));
+    return res.status(200).json({ message: 'Assignment and submissions removed' });
   } catch (error) {
     next(error);
   }
@@ -149,6 +227,9 @@ const submitAssignment = async (req, res, next) => {
       assignment: assignment._id,
       student: req.user._id,
     });
+    if (new Date() >= assignment.dueAt) {
+      return res.status(409).json({ message: 'The assignment submission deadline has passed' });
+    }
     if (existing?.gradedAt) {
       return res.status(409).json({ message: 'A graded submission can no longer be changed' });
     }
@@ -197,8 +278,8 @@ const submitAssignment = async (req, res, next) => {
 
 const gradeSubmission = async (req, res, next) => {
   try {
-    if (!isInstructor(req.user)) {
-      return res.status(403).json({ message: 'Only course instructors can grade submissions' });
+    if (!canManageWorkspace(req.user)) {
+      return res.status(403).json({ message: 'Only instructors and administrators can grade submissions' });
     }
     if (!isValidId(req.params.submissionId)) {
       return res.status(400).json({ message: 'Invalid submission ID' });
@@ -264,8 +345,8 @@ const listDiscussionPosts = async (req, res, next) => {
 
 const createDiscussionPost = async (req, res, next) => {
   try {
-    if (req.user.role !== 'student') {
-      return res.status(403).json({ message: 'Only enrolled students can post or reply' });
+    if (!['student', 'instructor', 'admin', 'superadmin'].includes(req.user.role)) {
+      return res.status(403).json({ message: 'This role cannot post in discussions' });
     }
     const { courseId, parentId, content } = req.body || {};
     const course = await getCourseAccess(courseId, req.user, res);
@@ -280,6 +361,9 @@ const createDiscussionPost = async (req, res, next) => {
       }
       parent = await DiscussionPost.findOne({ _id: parentId, course: course._id });
       if (!parent) return res.status(404).json({ message: 'Discussion post not found' });
+      if (parent.deletedAt) {
+        return res.status(409).json({ message: 'You cannot reply to a removed discussion' });
+      }
       if (parent.parent) {
         return res.status(400).json({ message: 'Reply to the original discussion topic' });
       }
@@ -297,11 +381,8 @@ const createDiscussionPost = async (req, res, next) => {
   }
 };
 
-const deleteDiscussionPost = async (req, res, next) => {
+const updateDiscussionPost = async (req, res, next) => {
   try {
-    if (!isInstructor(req.user)) {
-      return res.status(403).json({ message: 'Only the course instructor can moderate discussions' });
-    }
     if (!isValidId(req.params.postId)) {
       return res.status(400).json({ message: 'Invalid discussion post ID' });
     }
@@ -309,7 +390,52 @@ const deleteDiscussionPost = async (req, res, next) => {
     if (!post) return res.status(404).json({ message: 'Discussion post not found' });
     const course = await getCourseAccess(String(post.course), req.user, res);
     if (!course) return;
-    await DiscussionPost.deleteMany({ $or: [{ _id: post._id }, { parent: post._id }] });
+    const isOwnStudentPost = req.user.role === 'student' &&
+      String(post.author) === String(req.user._id);
+    if (!isOwnStudentPost && !canManageWorkspace(req.user)) {
+      return res.status(403).json({ message: 'You can only edit your own discussion posts' });
+    }
+    if (post.deletedAt) {
+      return res.status(409).json({ message: 'A deleted discussion post cannot be edited' });
+    }
+    const { content } = req.body || {};
+    if (typeof content !== 'string' || !content.trim() || content.trim().length > 5000) {
+      return res.status(400).json({ message: 'Discussion posts must contain 1 to 5,000 characters' });
+    }
+    post.content = content.trim();
+    await post.save();
+    await post.populate('author', 'name role avatar');
+    return res.status(200).json({ post });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const deleteDiscussionPost = async (req, res, next) => {
+  try {
+    if (!isValidId(req.params.postId)) {
+      return res.status(400).json({ message: 'Invalid discussion post ID' });
+    }
+    const post = await DiscussionPost.findById(req.params.postId);
+    if (!post) return res.status(404).json({ message: 'Discussion post not found' });
+    const course = await getCourseAccess(String(post.course), req.user, res);
+    if (!course) return;
+    const isOwnStudentPost = req.user.role === 'student' &&
+      String(post.author) === String(req.user._id);
+    if (!isOwnStudentPost && !canManageWorkspace(req.user)) {
+      return res.status(403).json({ message: 'You can only delete your own discussion posts' });
+    }
+    if (isOwnStudentPost && !post.parent && await DiscussionPost.exists({ parent: post._id })) {
+      post.content = 'This discussion was removed by its author.';
+      post.deletedAt = new Date();
+      await post.save();
+      return res.status(200).json({ message: 'Discussion post removed; replies are retained' });
+    }
+    if (canManageWorkspace(req.user)) {
+      await DiscussionPost.deleteMany({ $or: [{ _id: post._id }, { parent: post._id }] });
+    } else {
+      await post.deleteOne();
+    }
     return res.status(200).json({ message: 'Discussion post removed' });
   } catch (error) {
     next(error);
@@ -331,8 +457,8 @@ const listSchedule = async (req, res, next) => {
 
 const createScheduleEvent = async (req, res, next) => {
   try {
-    if (!isInstructor(req.user)) {
-      return res.status(403).json({ message: 'Only course instructors can create schedule events' });
+    if (!canManageWorkspace(req.user)) {
+      return res.status(403).json({ message: 'Only instructors and administrators can manage schedule events' });
     }
     const {
       courseId, title, description = '', startsAt, endsAt = null, location = '',
@@ -358,7 +484,7 @@ const createScheduleEvent = async (req, res, next) => {
     }
     const event = await CourseEvent.create({
       course: course._id,
-      instructor: req.user._id,
+      instructor: course.instructor,
       title: title.trim(),
       description: description.trim(),
       startsAt: startDate,
@@ -371,10 +497,65 @@ const createScheduleEvent = async (req, res, next) => {
   }
 };
 
+const updateScheduleEvent = async (req, res, next) => {
+  try {
+    if (!canManageWorkspace(req.user)) {
+      return res.status(403).json({ message: 'Only instructors and administrators can edit schedule events' });
+    }
+    if (!isValidId(req.params.eventId)) {
+      return res.status(400).json({ message: 'Invalid schedule event ID' });
+    }
+    const event = await CourseEvent.findById(req.params.eventId);
+    if (!event) return res.status(404).json({ message: 'Schedule event not found' });
+    const course = await getCourseAccess(String(event.course), req.user, res);
+    if (!course) return;
+    const { title, description, startsAt, endsAt, location } = req.body || {};
+    if (title !== undefined) {
+      if (typeof title !== 'string' || !title.trim() || title.trim().length > 150) {
+        return res.status(400).json({ message: 'Event title is required and must be 150 characters or fewer' });
+      }
+      event.title = title.trim();
+    }
+    if (description !== undefined) {
+      if (typeof description !== 'string' || description.length > 2000) {
+        return res.status(400).json({ message: 'Event details exceed the allowed length' });
+      }
+      event.description = description.trim();
+    }
+    if (location !== undefined) {
+      if (typeof location !== 'string' || location.length > 250) {
+        return res.status(400).json({ message: 'Event details exceed the allowed length' });
+      }
+      event.location = location.trim();
+    }
+    if (startsAt !== undefined) {
+      const startDate = new Date(startsAt);
+      if (Number.isNaN(startDate.getTime())) {
+        return res.status(400).json({ message: 'Enter a valid event start time' });
+      }
+      event.startsAt = startDate;
+    }
+    if (endsAt !== undefined) {
+      const endDate = endsAt ? new Date(endsAt) : null;
+      if (endsAt && Number.isNaN(endDate.getTime())) {
+        return res.status(400).json({ message: 'Enter a valid event end time' });
+      }
+      event.endsAt = endDate;
+    }
+    if (event.endsAt && event.endsAt < event.startsAt) {
+      return res.status(400).json({ message: 'Event end time must be after its start time' });
+    }
+    await event.save();
+    return res.status(200).json({ event });
+  } catch (error) {
+    next(error);
+  }
+};
+
 const deleteScheduleEvent = async (req, res, next) => {
   try {
-    if (!isInstructor(req.user)) {
-      return res.status(403).json({ message: 'Only course instructors can remove schedule events' });
+    if (!canManageWorkspace(req.user)) {
+      return res.status(403).json({ message: 'Only instructors and administrators can remove schedule events' });
     }
     if (!isValidId(req.params.eventId)) {
       return res.status(400).json({ message: 'Invalid schedule event ID' });
@@ -413,8 +594,8 @@ const listResources = async (req, res, next) => {
 const createResource = async (req, res, next) => {
   let storedFile = '';
   try {
-    if (!isInstructor(req.user)) {
-      return res.status(403).json({ message: 'Only course instructors can add resources' });
+    if (!canManageWorkspace(req.user)) {
+      return res.status(403).json({ message: 'Only instructors and administrators can manage resources' });
     }
     const {
       courseId, title, description = '', type, url = '',
@@ -449,7 +630,7 @@ const createResource = async (req, res, next) => {
     if (req.file) storedFile = await storeLearningFile(req.file);
     const resource = await CourseResource.create({
       course: course._id,
-      instructor: req.user._id,
+      instructor: course.instructor,
       title: title.trim(),
       description: description.trim(),
       type,
@@ -474,10 +655,95 @@ const createResource = async (req, res, next) => {
   }
 };
 
+const updateResource = async (req, res, next) => {
+  let storedFile = '';
+  try {
+    if (!canManageWorkspace(req.user)) {
+      return res.status(403).json({ message: 'Only instructors and administrators can edit resources' });
+    }
+    if (!isValidId(req.params.resourceId)) {
+      return res.status(400).json({ message: 'Invalid resource ID' });
+    }
+    const resource = await CourseResource.findById(req.params.resourceId);
+    if (!resource) return res.status(404).json({ message: 'Resource not found' });
+    const course = await getCourseAccess(String(resource.course), req.user, res);
+    if (!course) return;
+    const { title, description, type = resource.type, url } = req.body || {};
+    if (title !== undefined) {
+      if (typeof title !== 'string' || !title.trim() || title.trim().length > 150) {
+        return res.status(400).json({ message: 'Resource title is required and must be 150 characters or fewer' });
+      }
+      resource.title = title.trim();
+    }
+    if (description !== undefined) {
+      if (typeof description !== 'string' || description.length > 2000) {
+        return res.status(400).json({ message: 'Resource description must be 2,000 characters or fewer' });
+      }
+      resource.description = description.trim();
+    }
+    if (!['file', 'link'].includes(type)) {
+      return res.status(400).json({ message: 'Choose a PDF file or an external link' });
+    }
+    const previousFile = resource.file?.storageKey;
+    if (type === 'file') {
+      if (req.file) storedFile = await storeLearningFile(req.file);
+      if (type !== resource.type && !storedFile) {
+        return res.status(400).json({ message: 'Select a PDF file to replace this resource link' });
+      }
+      resource.type = 'file';
+      resource.url = '';
+      if (storedFile) {
+        resource.file = {
+          storageKey: storedFile,
+          originalName: getFileName(req.file.originalname),
+        };
+      }
+    } else {
+      if (req.file) {
+        return res.status(400).json({ message: 'Remove the file before switching to an external link' });
+      }
+      const link = url === undefined ? resource.url : url;
+      try {
+        if (typeof link !== 'string' || !link.trim() || link.length > 2048) {
+          throw new Error('Invalid URL length');
+        }
+        const parsed = new URL(link);
+        if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Unsupported protocol');
+        resource.url = parsed.toString();
+      } catch {
+        return res.status(400).json({ message: 'Enter a valid HTTP or HTTPS resource link' });
+      }
+      resource.type = 'link';
+      resource.file = { storageKey: '', originalName: '' };
+    }
+    await resource.save();
+    if (previousFile && previousFile !== resource.file?.storageKey) {
+      await removeLearningFile(previousFile).catch((error) => {
+        console.error(`Old resource file cleanup failed: ${error.code || error.name}`);
+      });
+    }
+    return res.status(200).json({
+      resource: {
+        ...resource.toObject(),
+        downloadUrl: resource.type === 'file'
+          ? `/learning-tools/resources/${resource._id}/download`
+          : '',
+      },
+    });
+  } catch (error) {
+    if (storedFile) {
+      await removeLearningFile(storedFile).catch((cleanupError) => {
+        console.error(`Resource file cleanup failed: ${cleanupError.code || cleanupError.name}`);
+      });
+    }
+    next(error);
+  }
+};
+
 const deleteResource = async (req, res, next) => {
   try {
-    if (!isInstructor(req.user)) {
-      return res.status(403).json({ message: 'Only course instructors can remove resources' });
+    if (!canManageWorkspace(req.user)) {
+      return res.status(403).json({ message: 'Only instructors and administrators can remove resources' });
     }
     if (!isValidId(req.params.resourceId)) {
       return res.status(400).json({ message: 'Invalid resource ID' });
@@ -563,6 +829,7 @@ module.exports = {
   createResource,
   createScheduleEvent,
   deleteDiscussionPost,
+  deleteAssignment,
   deleteResource,
   deleteScheduleEvent,
   downloadResource,
@@ -574,4 +841,8 @@ module.exports = {
   listResources,
   listSchedule,
   submitAssignment,
+  updateAssignment,
+  updateDiscussionPost,
+  updateResource,
+  updateScheduleEvent,
 };

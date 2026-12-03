@@ -7,12 +7,25 @@ const hasCourseAccess = require('../utils/courseAccess');
 
 const isValidId = (id) => typeof id === 'string' && /^[0-9a-fA-F]{24}$/.test(id);
 const ACCESS_PERIOD_MS = 24 * 60 * 60 * 1000;
-const PAYMENT_EXPIRY_MS = 30 * 60 * 1000;
+const PAYMENT_EXPIRY_MS = 5 * 60 * 1000;
 
 const paymentResponse = (payment) => ({
   _id: payment._id,
   course: payment.course,
   courseTitle: payment.courseTitle,
+  courses: payment.items?.length
+    ? payment.items.map((item) => ({
+      course: item.course,
+      courseTitle: item.courseTitle,
+      accessType: item.accessType,
+      amountKes: item.amountKes,
+    }))
+    : [{
+      course: payment.course,
+      courseTitle: payment.courseTitle,
+      accessType: payment.accessType,
+      amountKes: payment.amountKes,
+    }],
   accessType: payment.accessType,
   method: payment.method,
   reference: payment.reference,
@@ -25,75 +38,88 @@ const paymentResponse = (payment) => ({
   createdAt: payment.createdAt,
 });
 
+const getPaymentItems = (payment) => payment.items?.length
+  ? payment.items
+  : [{
+    course: payment.course,
+    courseTitle: payment.courseTitle,
+    accessType: payment.accessType,
+    subscriptionDays: payment.subscriptionDays,
+    amountKes: payment.amountKes,
+  }];
+
 const createCourseAccess = async (payment) => {
-  if (payment.accessType === 'subscription') {
-    const now = payment.paidAt || new Date();
-    await Enrollment.updateOne(
-      { student: payment.student, course: payment.course },
-      [{
-        $set: {
-          student: { $ifNull: ['$student', payment.student] },
-          course: { $ifNull: ['$course', payment.course] },
-          accessType: 'subscription',
-          accessExpiresAt: {
-            $cond: [
-              { $in: [payment._id, { $ifNull: ['$appliedPaymentIds', []] }] },
-              '$accessExpiresAt',
-              {
-                $add: [
-                  {
-                    $max: [
-                      {
-                        $cond: [
-                          { $eq: ['$accessType', 'subscription'] },
-                          { $ifNull: ['$accessExpiresAt', now] },
-                          now,
-                        ],
-                      },
-                      now,
-                    ],
-                  },
-                  payment.subscriptionDays * ACCESS_PERIOD_MS,
-                ],
-              },
-            ],
+  const items = getPaymentItems(payment);
+  for (const item of items) {
+    if (item.accessType === 'subscription') {
+      const now = payment.paidAt || new Date();
+      await Enrollment.updateOne(
+        { student: payment.student, course: item.course },
+        [{
+          $set: {
+            student: { $ifNull: ['$student', payment.student] },
+            course: { $ifNull: ['$course', item.course] },
+            accessType: 'subscription',
+            accessExpiresAt: {
+              $cond: [
+                { $in: [payment._id, { $ifNull: ['$appliedPaymentIds', []] }] },
+                '$accessExpiresAt',
+                {
+                  $add: [
+                    {
+                      $max: [
+                        {
+                          $cond: [
+                            { $eq: ['$accessType', 'subscription'] },
+                            { $ifNull: ['$accessExpiresAt', now] },
+                            now,
+                          ],
+                        },
+                        now,
+                      ],
+                    },
+                    (item.subscriptionDays || payment.subscriptionDays) * ACCESS_PERIOD_MS,
+                  ],
+                },
+              ],
+            },
+            appliedPaymentIds: {
+              $setUnion: [
+                { $ifNull: ['$appliedPaymentIds', []] },
+                [payment._id],
+              ],
+            },
+            enrolledAt: { $ifNull: ['$enrolledAt', now] },
+            progress: { $ifNull: ['$progress', 0] },
+            completedLessons: { $ifNull: ['$completedLessons', []] },
+            createdAt: { $ifNull: ['$createdAt', now] },
+            updatedAt: now,
           },
-          appliedPaymentIds: {
-            $setUnion: [
-              { $ifNull: ['$appliedPaymentIds', []] },
-              [payment._id],
-            ],
+        }],
+        { upsert: true }
+      );
+    } else {
+      await Enrollment.updateOne(
+        { student: payment.student, course: item.course },
+        {
+          $set: { accessType: 'one_time', accessExpiresAt: null },
+          $setOnInsert: {
+            student: payment.student,
+            course: item.course,
+            enrolledAt: payment.paidAt || new Date(),
+            progress: 0,
+            completedLessons: [],
           },
-          enrolledAt: { $ifNull: ['$enrolledAt', now] },
-          progress: { $ifNull: ['$progress', 0] },
-          completedLessons: { $ifNull: ['$completedLessons', []] },
-          createdAt: { $ifNull: ['$createdAt', now] },
-          updatedAt: now,
+          $addToSet: { appliedPaymentIds: payment._id },
         },
-      }],
-      { upsert: true }
-    );
-  } else {
-    await Enrollment.updateOne(
-      { student: payment.student, course: payment.course },
-      {
-        $set: { accessType: 'one_time', accessExpiresAt: null },
-        $setOnInsert: {
-          student: payment.student,
-          course: payment.course,
-          enrolledAt: payment.paidAt || new Date(),
-          progress: 0,
-          completedLessons: [],
-        },
-        $addToSet: { appliedPaymentIds: payment._id },
-      },
-      { upsert: true }
-    );
+        { upsert: true }
+      );
+    }
   }
 
   const enrollment = await Enrollment.findOne({
     student: payment.student,
-    course: payment.course,
+    course: items[0].course,
   }).select('accessExpiresAt');
   payment.accessExpiresAt = enrollment?.accessExpiresAt || null;
   payment.accessGrantedAt = new Date();
@@ -123,60 +149,115 @@ const confirmPayment = async (payment, receiptNumber, paidAt = new Date()) => {
 
 const startPayment = async (req, res, next) => {
   try {
-    const { courseId, method } = req.body || {};
-    if (!isValidId(courseId)) {
+    const { courseId, courseIds: requestedCourseIds, method } = req.body || {};
+    if (requestedCourseIds === undefined && !isValidId(courseId)) {
       return res.status(400).json({ message: 'A valid course ID is required' });
+    }
+    const courseIds = requestedCourseIds === undefined ? [courseId] : requestedCourseIds;
+    if (
+      !Array.isArray(courseIds) ||
+      courseIds.length < 1 ||
+      courseIds.length > 20 ||
+      courseIds.some((id) => !isValidId(id)) ||
+      new Set(courseIds.map((id) => id.toLowerCase())).size !== courseIds.length
+    ) {
+      return res.status(400).json({ message: 'Select between 1 and 20 unique valid courses' });
     }
     if (!['stk_push', 'paybill'].includes(method)) {
       return res.status(400).json({ message: 'Select STK Push or Paybill' });
     }
 
-    const course = await Course.findById(courseId);
-    if (!course) return res.status(404).json({ message: 'Course not found' });
-    if (course.status === 'archived') {
-      return res.status(400).json({ message: 'This course is archived and no longer accepts payments' });
+    const courses = courseIds.length === 1
+      ? [await Course.findById(courseIds[0])].filter(Boolean)
+      : await Course.find({ _id: { $in: courseIds } });
+    if (courses.length !== courseIds.length) {
+      return res.status(404).json({ message: 'One or more selected courses were not found' });
     }
-    if (!['one_time', 'subscription'].includes(course.accessType) || course.priceKes < 1) {
-      return res.status(400).json({ message: 'This course is not configured for paid access' });
+    const coursesById = new Map(courses.map((course) => [course._id.toString().toLowerCase(), course]));
+    const selectedCourses = courseIds.map((id) => coursesById.get(id.toLowerCase()));
+    const paymentItems = [];
+    for (const course of selectedCourses) {
+      if (course.status === 'archived') {
+        return res.status(400).json({
+          message: selectedCourses.length === 1
+            ? 'This course is archived and no longer accepts payments'
+            : `${course.title} is archived and no longer accepts payments`,
+        });
+      }
+      if (!['one_time', 'subscription'].includes(course.accessType) || course.priceKes < 1) {
+        return res.status(400).json({
+          message: selectedCourses.length === 1
+            ? 'This course is not configured for paid access'
+            : `${course.title} is not configured for paid access`,
+        });
+      }
+      const enrollment = await Enrollment.findOne({
+        student: req.user._id,
+        course: course._id,
+      });
+      if (
+        hasCourseAccess(enrollment, course) &&
+        !(course.accessType === 'subscription' && enrollment.accessType === 'subscription')
+      ) {
+        return res.status(409).json({
+          message: selectedCourses.length === 1
+            ? 'You already have access to this course'
+            : `You already have access to ${course.title}`,
+        });
+      }
+      paymentItems.push({
+        course: course._id,
+        courseTitle: course.title,
+        accessType: course.accessType,
+        subscriptionDays: course.accessType === 'subscription' ? course.subscriptionDays : null,
+        amountKes: course.priceKes,
+      });
     }
-
-    const existingEnrollment = await Enrollment.findOne({
-      student: req.user._id,
-      course: course._id,
-    });
-    if (
-      hasCourseAccess(existingEnrollment, course) &&
-      !(course.accessType === 'subscription' && existingEnrollment.accessType === 'subscription')
-    ) {
-      return res.status(409).json({ message: 'You already have access to this course' });
+    const amountKes = paymentItems.reduce((total, item) => total + item.amountKes, 0);
+    if (!Number.isSafeInteger(amountKes)) {
+      return res.status(400).json({ message: 'The selected course total is too large' });
     }
 
     const now = new Date();
     await Payment.updateMany(
       {
         student: req.user._id,
-        course: course._id,
         status: 'pending',
+        $or: [
+          { lockedCourseIds: { $in: courseIds } },
+          { course: { $in: courseIds } },
+          { 'items.course': { $in: courseIds } },
+        ],
         expiresAt: { $lte: now },
       },
       {
         $set: {
           status: 'expired',
-          failureReason: 'Payment request expired. Start a new payment to try again.',
+          failureReason: 'Payment not received within 5 minutes. Start a new payment to try again.',
         },
       }
     );
 
     const existingPayment = await Payment.findOne({
       student: req.user._id,
-      course: course._id,
       status: 'pending',
-        expiresAt: { $gt: new Date() },
+      $or: [
+        { lockedCourseIds: { $in: courseIds } },
+        { course: { $in: courseIds } },
+        { 'items.course': { $in: courseIds } },
+      ],
+      expiresAt: { $gt: now },
     }).sort({ createdAt: -1 });
     if (existingPayment) {
-      if (existingPayment.method !== method) {
+      const existingCourseIds = getPaymentItems(existingPayment)
+        .map((item) => item.course.toString().toLowerCase())
+        .sort();
+      const requestedIds = courseIds.map((id) => id.toLowerCase()).sort();
+      const sameCourses = existingCourseIds.length === requestedIds.length &&
+        existingCourseIds.every((id, index) => id === requestedIds[index]);
+      if (!sameCourses || existingPayment.method !== method) {
         return res.status(409).json({
-          message: 'A payment is already pending for this course. Complete it using the same payment method.',
+          message: 'A payment is already pending for one or more selected courses. Complete or wait for it to expire before starting another.',
           payment: paymentResponse(existingPayment),
         });
       }
@@ -200,13 +281,15 @@ const startPayment = async (req, res, next) => {
     try {
       payment = await Payment.create({
         student: req.user._id,
-        course: course._id,
-        courseTitle: course.title,
-        accessType: course.accessType,
-        subscriptionDays: course.accessType === 'subscription' ? course.subscriptionDays : null,
+        course: paymentItems[0].course,
+        courseTitle: paymentItems[0].courseTitle,
+        accessType: paymentItems[0].accessType,
+        subscriptionDays: paymentItems[0].subscriptionDays,
+        items: paymentItems,
+        lockedCourseIds: courseIds,
         method,
         reference: `LMS${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
-        amountKes: course.priceKes,
+        amountKes,
         phoneNumber,
         expiresAt: new Date(Date.now() + PAYMENT_EXPIRY_MS),
       });
@@ -214,13 +297,23 @@ const startPayment = async (req, res, next) => {
       if (error.code !== 11000) throw error;
       const concurrentPayment = await Payment.findOne({
         student: req.user._id,
-        course: course._id,
         status: 'pending',
+        $or: [
+          { lockedCourseIds: { $in: courseIds } },
+          { course: { $in: courseIds } },
+          { 'items.course': { $in: courseIds } },
+        ],
       });
       if (!concurrentPayment) throw error;
-      if (concurrentPayment.method !== method) {
+      const concurrentIds = getPaymentItems(concurrentPayment)
+        .map((item) => item.course.toString().toLowerCase())
+        .sort();
+      const requestedIds = courseIds.map((id) => id.toLowerCase()).sort();
+      const sameCourses = concurrentIds.length === requestedIds.length &&
+        concurrentIds.every((id, index) => id === requestedIds[index]);
+      if (!sameCourses || concurrentPayment.method !== method) {
         return res.status(409).json({
-          message: 'A payment is already pending for this course. Complete it using the same payment method.',
+          message: 'A payment is already pending for one or more selected courses.',
           payment: paymentResponse(concurrentPayment),
         });
       }
@@ -233,10 +326,11 @@ const startPayment = async (req, res, next) => {
           phoneNumber,
           amountKes: payment.amountKes,
           reference: payment.reference,
-          description: `LMS ${course.title}`,
+          description: `LMS ${paymentItems.length} course${paymentItems.length === 1 ? '' : 's'}`,
         });
         payment.checkoutRequestId = stkResponse.CheckoutRequestID;
         payment.merchantRequestId = stkResponse.MerchantRequestID;
+        payment.expiresAt = new Date(Date.now() + PAYMENT_EXPIRY_MS);
         await payment.save();
       } catch (error) {
         payment.status = 'failed';
@@ -259,23 +353,44 @@ const getCoursePaymentStatus = async (req, res, next) => {
     if (!isValidId(req.params.courseId)) {
       return res.status(400).json({ message: 'Invalid course ID' });
     }
-    const course = await Course.findById(req.params.courseId).select('_id accessType');
+    const course = await Course.findById(req.params.courseId).select('_id status accessType');
     if (!course) return res.status(404).json({ message: 'Course not found' });
 
-    const [enrollment, pendingPayment] = await Promise.all([
+    const now = new Date();
+    const coursePaymentFilter = {
+      student: req.user._id,
+      $or: [
+        { lockedCourseIds: course._id },
+        { course: course._id },
+        { 'items.course': course._id },
+      ],
+    };
+    await Payment.updateMany(
+      {
+        ...coursePaymentFilter,
+        status: 'pending',
+        expiresAt: { $lte: now },
+      },
+      {
+        $set: {
+          status: 'expired',
+          failureReason: 'Payment not received within 5 minutes. Start a new payment to try again.',
+        },
+      }
+    );
+
+    const [enrollment, recentPayment] = await Promise.all([
       Enrollment.findOne({ student: req.user._id, course: course._id }),
       Payment.findOne({
-        student: req.user._id,
-        course: course._id,
-        status: 'pending',
-        expiresAt: { $gt: new Date() },
+        ...coursePaymentFilter,
+        status: { $in: ['pending', 'expired', 'failed', 'cancelled'] },
       }).sort({ createdAt: -1 }),
     ]);
 
     res.status(200).json({
       hasAccess: hasCourseAccess(enrollment, course),
       accessExpiresAt: enrollment?.accessExpiresAt || null,
-      pendingPayment: pendingPayment ? paymentResponse(pendingPayment) : null,
+      pendingPayment: recentPayment ? paymentResponse(recentPayment) : null,
     });
   } catch (error) {
     next(error);
@@ -295,7 +410,7 @@ const getPaymentStatus = async (req, res, next) => {
 
     if (payment.status === 'pending' && payment.expiresAt <= new Date()) {
       payment.status = 'expired';
-      payment.failureReason = 'Payment request expired. Start a new payment to try again.';
+      payment.failureReason = 'Payment not received within 5 minutes. Start a new payment to try again.';
       await payment.save();
     }
     if (payment.status === 'paid' && !payment.accessGrantedAt) {

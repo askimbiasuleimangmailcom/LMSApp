@@ -35,13 +35,26 @@ function Dashboard() {
             if (!course) return null
             const expired = enrollment.accessType === 'subscription' &&
               (!enrollment.accessExpiresAt || new Date(enrollment.accessExpiresAt) <= new Date())
-            const hasAccess = enrollment.hasAccess !== false && !expired
+            const archived = course.status === 'archived'
+            const hasAccess = enrollment.hasAccess !== false && !expired && !archived
             const courseLink = hasAccess ? `/learning/${course._id}` : `/courses/${course._id}`
+            const courseStatus = archived
+              ? 'Archived by administrator'
+              : expired
+                ? 'Subscription expired'
+                : hasAccess && enrollment.accessType !== 'free'
+                  ? 'Paid'
+                  : hasAccess ? 'In progress' : 'Payment required'
+            const courseLinkLabel = archived
+              ? 'Course unavailable'
+              : expired
+                ? 'Renew access'
+                : hasAccess ? 'Continue learning' : 'View payment options'
 
             return (
               <article className="card learning-card" key={enrollment._id}>
                 {course.thumbnail && <Link className="dashboard-cover-link" to={courseLink} aria-label={`${hasAccess ? 'Continue learning' : 'Get access to'} ${course.title}`}><img src={course.thumbnail} alt={course.title} /></Link>}
-                <div><p className="course-kicker">{expired ? 'Subscription expired' : hasAccess ? 'In progress' : 'Payment required'}</p><CourseAccessBadge course={course} /><h2>{course.title}</h2>{enrollment.accessType === 'subscription' && enrollment.accessExpiresAt && <p className="muted">{expired ? 'Access expired' : 'Access until'} {new Date(enrollment.accessExpiresAt).toLocaleDateString()}</p>}<div className="progress-meta"><span>{enrollment.progress}% complete</span><strong>{enrollment.progress}%</strong></div><div className="progress-bar"><span style={{width:`${enrollment.progress}%`}}></span></div><Link className="course-link" to={courseLink}>{expired ? 'Renew access' : hasAccess ? 'Continue learning' : 'View payment options'} <span>→</span></Link></div>
+                <div><p className="course-kicker">{courseStatus}</p><CourseAccessBadge course={course} /><h2>{course.title}</h2>{enrollment.accessType === 'subscription' && enrollment.accessExpiresAt && <p className="muted">{expired ? 'Access expired' : 'Access until'} {new Date(enrollment.accessExpiresAt).toLocaleDateString()}</p>}<div className="progress-meta"><span>{enrollment.progress}% complete</span><strong>{enrollment.progress}%</strong></div><div className="progress-bar"><span style={{width:`${enrollment.progress}%`}}></span></div><Link className="course-link" to={courseLink}>{courseLinkLabel} <span>→</span></Link></div>
               </article>
             )
           })}

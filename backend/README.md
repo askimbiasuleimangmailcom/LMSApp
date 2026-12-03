@@ -47,7 +47,7 @@ Permanent deletion is guarded:
 
 - A student deletion also removes that student's enrollments and progress.
 - An instructor account with owned courses cannot be deleted until those courses are reassigned or removed.
-- Deleting a course removes its enrollments, progress, workspace records, and uploaded workspace files. Archiving instead hides it from the public catalog and prevents new enrollments.
+- Deleting a course removes its enrollments, progress, workspace records, and uploaded workspace files. Archiving hides it from the public catalog, prevents new enrollments, and temporarily disables existing learner access. Republishing restores access for eligible paid enrollments; subscription expiry still applies.
 - The last active Super Admin is protected from role removal, suspension, or deletion.
 
 ## Account profiles
@@ -75,10 +75,11 @@ audited Super Admin reset flow.
 
 The signed-in **Workspace** menu provides Assignments, Group discussion,
 Schedule, Grades, Resources, and Change password. Students can use these course
-areas only when enrolled with active access. Instructors manage these areas for
-their own courses; admins and Super Admins can review course information but
-cannot submit, grade, moderate, or manage instructor content. Every user can
-change only their own password after confirming the current password.
+areas only when enrolled with active access. Students can update their own
+submissions before the due date and grading, and edit or delete their own
+discussion posts. Instructors can manage all workspace content in courses they
+own. Admins and Super Admins can manage it across courses. Every user can change
+only their own password after confirming the current password.
 
 Assignment submissions and course resources support PDF files up to 10 MB.
 These files are stored outside the public uploads directory and downloaded only
@@ -163,7 +164,13 @@ days. Students can pay with a Daraja STK Push or a Paybill account reference.
 Subscription renewals are manual; a confirmed renewal extends from the later of
 the current expiry or the new payment date. Access is granted only after a
 successful M-PESA callback, never from a browser redirect or a learner-entered
-receipt.
+receipt. Students can select multiple paid courses in the course catalog and
+pay for them in one transaction. Each payment records its exact course items
+and total; a successful callback grants access only to those courses for that
+student. The payment request expires after five minutes without confirmation;
+the checkout reports that payment was not received and allows the student to
+start a new request. The checkout reports confirmation and the number of
+courses unlocked.
 
 For sandbox testing, create a Daraja sandbox app with the M-PESA Express and C2B
 APIs enabled. Set these values in `backend/.env` (never commit or share the

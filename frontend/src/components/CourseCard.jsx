@@ -1,7 +1,7 @@
 import { Link } from 'react-router-dom'
 import CourseAccessBadge from './CourseAccessBadge.jsx'
 
-function CourseCard({ course }) {
+function CourseCard({ course, onAddToCart, inCart = false, cartFull = false }) {
   const isPaidCourse = ['one_time', 'subscription'].includes(course.accessType)
 
   return (
@@ -33,6 +33,16 @@ function CourseCard({ course }) {
           </p>
         )}
         <Link className="course-link" to={`/courses/${course._id}`}>View course <span aria-hidden="true">→</span></Link>
+        {isPaidCourse && onAddToCart && (
+          <button
+            className="btn btn-secondary course-cart-button"
+            type="button"
+            disabled={inCart || cartFull}
+            onClick={() => onAddToCart(course)}
+          >
+            {inCart ? 'Added to cart' : cartFull ? 'Cart is full' : 'Add to cart'}
+          </button>
+        )}
       </div>
     </article>
   )

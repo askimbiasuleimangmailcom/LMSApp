@@ -1,12 +1,17 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Assignment = require('../models/Assignment');
+const AssignmentSubmission = require('../models/AssignmentSubmission');
 const Course = require('../models/Course');
+const DiscussionPost = require('../models/DiscussionPost');
 const Enrollment = require('../models/Enrollment');
 const User = require('../models/User');
 const {
   createAssignment,
+  deleteDiscussionPost,
   listAssignments,
+  submitAssignment,
+  updateDiscussionPost,
 } = require('../controllers/learningToolsController');
 const { changePassword } = require('../controllers/authController');
 
@@ -54,6 +59,39 @@ test('instructors cannot create assignments for another instructor’s course', 
   assert.equal(created, false);
 });
 
+test('admins can create assignments for courses they oversee', async (t) => {
+  const previousFindById = Course.findById;
+  const previousCreate = Assignment.create;
+  let createdAssignment;
+  const course = {
+    _id: '0123456789abcdef01234567',
+    instructor: { toString: () => 'course-owner' },
+  };
+  Course.findById = () => ({ select: async () => course });
+  Assignment.create = async (input) => {
+    createdAssignment = input;
+    return { ...input, _id: '1123456789abcdef01234567' };
+  };
+  t.after(() => {
+    Course.findById = previousFindById;
+    Assignment.create = previousCreate;
+  });
+
+  const res = response();
+  await createAssignment({
+    user: { _id: 'admin-id', role: 'admin' },
+    body: {
+      courseId: course._id,
+      title: 'Assignment',
+      instructions: 'Complete the task.',
+      dueAt: '2026-12-10T12:00:00.000Z',
+    },
+  }, res, (error) => { throw error; });
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(createdAssignment.instructor.toString(), 'course-owner');
+});
+
 test('students without active enrollment cannot view course assignments', async (t) => {
   const previousFindById = Course.findById;
   const previousEnrollmentFindOne = Enrollment.findOne;
@@ -82,6 +120,131 @@ test('students without active enrollment cannot view course assignments', async 
 
   assert.equal(res.statusCode, 403);
   assert.equal(queriedAssignments, false);
+});
+
+test('students can edit only their own discussion posts', async (t) => {
+  const previousFindById = DiscussionPost.findById;
+  const previousCourseFindById = Course.findById;
+  const previousEnrollmentFindOne = Enrollment.findOne;
+  const post = {
+    _id: '1123456789abcdef01234567',
+    course: '0123456789abcdef01234567',
+    author: 'student-id',
+    content: 'Old message',
+    save: async function save() {},
+    populate: async function populate() {},
+  };
+  DiscussionPost.findById = async () => post;
+  Course.findById = () => ({
+    select: async () => ({
+      _id: post.course,
+      instructor: { toString: () => 'instructor-id' },
+      accessType: 'free',
+    }),
+  });
+  Enrollment.findOne = async () => ({});
+  t.after(() => {
+    DiscussionPost.findById = previousFindById;
+    Course.findById = previousCourseFindById;
+    Enrollment.findOne = previousEnrollmentFindOne;
+  });
+
+  const res = response();
+  await updateDiscussionPost({
+    user: { _id: 'student-id', role: 'student' },
+    params: { postId: post._id },
+    body: { content: 'Updated message' },
+  }, res, (error) => { throw error; });
+  assert.equal(res.statusCode, 200);
+  assert.equal(post.content, 'Updated message');
+
+  const denied = response();
+  await updateDiscussionPost({
+    user: { _id: 'another-student', role: 'student' },
+    params: { postId: post._id },
+    body: { content: 'Unauthorized edit' },
+  }, denied, (error) => { throw error; });
+  assert.equal(denied.statusCode, 403);
+  assert.equal(post.content, 'Updated message');
+});
+
+test('students can remove their discussion topic while retaining its replies', async (t) => {
+  const previousPostFindById = DiscussionPost.findById;
+  const previousPostExists = DiscussionPost.exists;
+  const previousCourseFindById = Course.findById;
+  const previousEnrollmentFindOne = Enrollment.findOne;
+  const post = {
+    _id: '1123456789abcdef01234567',
+    course: '0123456789abcdef01234567',
+    author: 'student-id',
+    parent: null,
+    content: 'Original topic',
+    save: async function save() {},
+  };
+  DiscussionPost.findById = async () => post;
+  DiscussionPost.exists = async () => true;
+  Course.findById = () => ({
+    select: async () => ({
+      _id: post.course,
+      instructor: { toString: () => 'instructor-id' },
+      accessType: 'free',
+    }),
+  });
+  Enrollment.findOne = async () => ({});
+  t.after(() => {
+    DiscussionPost.findById = previousPostFindById;
+    DiscussionPost.exists = previousPostExists;
+    Course.findById = previousCourseFindById;
+    Enrollment.findOne = previousEnrollmentFindOne;
+  });
+
+  const res = response();
+  await deleteDiscussionPost({
+    user: { _id: 'student-id', role: 'student' },
+    params: { postId: post._id },
+  }, res, (error) => { throw error; });
+
+  assert.equal(res.statusCode, 200);
+  assert.ok(post.deletedAt instanceof Date);
+  assert.equal(post.content, 'This discussion was removed by its author.');
+});
+
+test('students cannot submit assignments after the due date', async (t) => {
+  const previousAssignmentFindById = Assignment.findById;
+  const previousCourseFindById = Course.findById;
+  const previousEnrollmentFindOne = Enrollment.findOne;
+  const previousSubmissionFindOne = AssignmentSubmission.findOne;
+  const assignment = {
+    _id: '1123456789abcdef01234567',
+    course: '0123456789abcdef01234567',
+    dueAt: new Date(Date.now() - 1000),
+  };
+  Assignment.findById = async () => assignment;
+  Course.findById = () => ({
+    select: async () => ({
+      _id: assignment.course,
+      instructor: { toString: () => 'instructor-id' },
+      accessType: 'free',
+    }),
+  });
+  Enrollment.findOne = async () => ({});
+  AssignmentSubmission.findOne = async () => null;
+  t.after(() => {
+    Assignment.findById = previousAssignmentFindById;
+    Course.findById = previousCourseFindById;
+    Enrollment.findOne = previousEnrollmentFindOne;
+    AssignmentSubmission.findOne = previousSubmissionFindOne;
+  });
+
+  const res = response();
+  await submitAssignment({
+    user: { _id: 'student-id', role: 'student' },
+    params: { assignmentId: assignment._id },
+    body: { text: 'My submission' },
+  }, res, (error) => { throw error; });
+
+  assert.equal(res.statusCode, 409);
+  assert.match(res.body.message, /deadline has passed/);
 });
 
 test('password changes require the current password and matching confirmation', async (t) => {

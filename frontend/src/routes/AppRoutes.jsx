@@ -4,6 +4,7 @@ import Login from '../pages/Login.jsx'
 import Register from '../pages/Register.jsx'
 import Dashboard from '../pages/Dashboard.jsx'
 import CourseCatalog from '../pages/CourseCatalog.jsx'
+import CourseCart from '../pages/CourseCart.jsx'
 import CourseDetails from '../pages/CourseDetails.jsx'
 import LearningView from '../pages/LearningView.jsx'
 import InstructorDashboard from '../pages/InstructorDashboard.jsx'
@@ -28,6 +29,7 @@ function AppRoutes() {
       <Route path="/two-factor/setup" element={<TwoFactorSettings />} />
       <Route element={<ProtectedRoute roles={['student']} />}>
         <Route path="/courses" element={<CourseCatalog />} />
+        <Route path="/courses/cart" element={<CourseCart />} />
       </Route>
 
       <Route element={<ProtectedRoute roles={['student', 'instructor', 'admin', 'superadmin']} />}>
