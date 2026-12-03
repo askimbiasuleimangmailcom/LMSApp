@@ -14,6 +14,8 @@ import AIStudio from '../pages/AIStudio.jsx'
 import TwoFactorChallenge from '../pages/TwoFactorChallenge.jsx'
 import TwoFactorSettings from '../pages/TwoFactorSettings.jsx'
 import Profile from '../pages/Profile.jsx'
+import LMSWorkspace from '../pages/LMSWorkspace.jsx'
+import ChangePassword from '../pages/ChangePassword.jsx'
 import ProtectedRoute from '../components/ProtectedRoute.jsx'
 
 function AppRoutes() {
@@ -32,6 +34,8 @@ function AppRoutes() {
         <Route path="/courses/:id" element={<CourseDetails />} />
         <Route path="/account/profile" element={<Profile />} />
         <Route path="/account/security" element={<TwoFactorSettings />} />
+        <Route path="/account/password" element={<ChangePassword />} />
+        <Route path="/workspace/:section" element={<LMSWorkspace />} />
       </Route>
 
       <Route element={<ProtectedRoute roles={['student']} />}>

@@ -47,7 +47,7 @@ Permanent deletion is guarded:
 
 - A student deletion also removes that student's enrollments and progress.
 - An instructor account with owned courses cannot be deleted until those courses are reassigned or removed.
-- Deleting a course removes its enrollments and progress. Archiving instead hides it from the public catalog and prevents new enrollments.
+- Deleting a course removes its enrollments, progress, workspace records, and uploaded workspace files. Archiving instead hides it from the public catalog and prevents new enrollments.
 - The last active Super Admin is protected from role removal, suspension, or deletion.
 
 ## Account profiles
@@ -70,6 +70,21 @@ LMS course assignments and enrollments remain in their existing course and
 enrollment records rather than being duplicated in profile fields. Super Admin
 recovery contacts are profile information only; 2FA recovery remains the
 audited Super Admin reset flow.
+
+## Course workspace
+
+The signed-in **Workspace** menu provides Assignments, Group discussion,
+Schedule, Grades, Resources, and Change password. Students can use these course
+areas only when enrolled with active access. Instructors manage these areas for
+their own courses; admins and Super Admins can review course information but
+cannot submit, grade, moderate, or manage instructor content. Every user can
+change only their own password after confirming the current password.
+
+Assignment submissions and course resources support PDF files up to 10 MB.
+These files are stored outside the public uploads directory and downloaded only
+through authenticated, course-access-checked API routes. Back up
+`backend/private-learning-files` and use persistent shared storage when running
+multiple or replaceable backend instances.
 
 ## Two-factor authentication
 

@@ -3,6 +3,14 @@ import { Link, NavLink } from 'react-router-dom'
 import { useAuth } from '../context/useAuth.js'
 import UserAvatar from './UserAvatar.jsx'
 
+const workspaceLinks = [
+  ['assignments', 'Assignments'],
+  ['discussions', 'Group discussion'],
+  ['schedule', 'Schedule'],
+  ['grades', 'Grades'],
+  ['resources', 'Resources'],
+]
+
 function Navbar() {
   const { isAuthenticated, user, logout } = useAuth()
   const [menuOpen, setMenuOpen] = useState(false)
@@ -40,6 +48,22 @@ function Navbar() {
             <NavLink className={navLinkClass} to="/ai" onClick={closeMenu}>
               {user?.role === 'student' ? 'AI tools' : 'AI assistant'}
             </NavLink>
+            <details className="nav-workspace-menu">
+              <summary className="nav-link">Workspace</summary>
+              <div className="nav-workspace-dropdown">
+                {workspaceLinks.map(([section, label]) => (
+                  <NavLink
+                    className={navLinkClass}
+                    to={`/workspace/${section}`}
+                    key={section}
+                    onClick={closeMenu}
+                  >
+                    {label}
+                  </NavLink>
+                ))}
+                <NavLink className={navLinkClass} to="/account/password" onClick={closeMenu}>Change password</NavLink>
+              </div>
+            </details>
             {['admin', 'superadmin'].includes(user?.role)
               ? <>
                 <NavLink className={navLinkClass} to="/admin" onClick={closeMenu}>{user.role === 'superadmin' ? 'Super Admin' : 'Sub Admin'}</NavLink>

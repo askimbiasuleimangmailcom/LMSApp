@@ -2,6 +2,7 @@ const Course = require('../models/Course');
 const Enrollment = require('../models/Enrollment');
 const AdminAuditLog = require('../models/AdminAuditLog');
 const hasCourseAccess = require('../utils/courseAccess');
+const { removeCourseLearningData } = require('../services/learningToolsCleanup');
 
 const isValidId = (id) => /^[0-9a-fA-F]{24}$/.test(id);
 const isPlatformAdmin = (user) => ['admin', 'superadmin'].includes(user.role);
@@ -175,6 +176,7 @@ const deleteCourse = async (req, res, next) => {
       Enrollment.deleteMany({ course: course._id }),
       course.deleteOne(),
     ]);
+    await removeCourseLearningData(course._id);
     if (['admin', 'superadmin'].includes(req.user.role)) {
       await AdminAuditLog.create({
         actorId: req.user._id,

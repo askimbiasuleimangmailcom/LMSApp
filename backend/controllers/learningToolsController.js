@@ -14,6 +14,9 @@ const {
 
 const isValidId = (id) => typeof id === 'string' && /^[0-9a-fA-F]{24}$/.test(id);
 const isInstructor = (user) => user.role === 'instructor';
+const getFileName = (originalName) => (
+  String(originalName || 'course-file.pdf').replace(/[\\/\r\n]/g, '').slice(0, 200) || 'course-file.pdf'
+);
 
 const getCourseAccess = async (courseId, user, res) => {
   if (!isValidId(courseId)) {
@@ -168,7 +171,7 @@ const submitAssignment = async (req, res, next) => {
     if (storedFile) {
       submission.file = {
         storageKey: storedFile,
-        originalName: req.file.originalname.slice(0, 200),
+        originalName: getFileName(req.file.originalname),
       };
     }
     submission.submittedAt = new Date();
@@ -398,7 +401,7 @@ const listResources = async (req, res, next) => {
       resources: resources.map((resource) => ({
         ...resource,
         downloadUrl: resource.type === 'file'
-          ? `/api/learning-tools/resources/${resource._id}/download`
+          ? `/learning-tools/resources/${resource._id}/download`
           : '',
       })),
     });
@@ -433,6 +436,9 @@ const createResource = async (req, res, next) => {
     let safeUrl = '';
     if (type === 'link') {
       try {
+        if (typeof url !== 'string' || !url.trim() || url.length > 2048) {
+          throw new Error('Invalid URL length');
+        }
         const parsed = new URL(url);
         if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Unsupported protocol');
         safeUrl = parsed.toString();
@@ -449,13 +455,13 @@ const createResource = async (req, res, next) => {
       type,
       url: safeUrl,
       file: storedFile
-        ? { storageKey: storedFile, originalName: req.file.originalname.slice(0, 200) }
+        ? { storageKey: storedFile, originalName: getFileName(req.file.originalname) }
         : undefined,
     });
     return res.status(201).json({
       resource: {
         ...resource.toObject(),
-        downloadUrl: storedFile ? `/api/learning-tools/resources/${resource._id}/download` : '',
+        downloadUrl: storedFile ? `/learning-tools/resources/${resource._id}/download` : '',
       },
     });
   } catch (error) {
@@ -503,6 +509,7 @@ const downloadResource = async (req, res, next) => {
     }
     const course = await getCourseAccess(String(resource.course), req.user, res);
     if (!course) return;
+    res.set('Cache-Control', 'private, no-store');
     return res.download(
       getLearningFilePath(resource.file.storageKey),
       resource.file.originalName,
@@ -533,6 +540,7 @@ const downloadSubmission = async (req, res, next) => {
     }
     const course = await getCourseAccess(String(submission.course), req.user, res);
     if (!course) return;
+    res.set('Cache-Control', 'private, no-store');
     return res.download(
       getLearningFilePath(submission.file.storageKey),
       submission.file.originalName,

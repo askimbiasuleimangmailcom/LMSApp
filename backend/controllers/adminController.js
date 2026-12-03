@@ -2,6 +2,7 @@ const User = require('../models/User');
 const Course = require('../models/Course');
 const Enrollment = require('../models/Enrollment');
 const AdminAuditLog = require('../models/AdminAuditLog');
+const { removeCourseLearningData, removeStudentLearningData } = require('../services/learningToolsCleanup');
 
 const roles = ['student', 'instructor', 'admin', 'superadmin'];
 const isValidId = (id) => /^[0-9a-fA-F]{24}$/.test(id);
@@ -314,6 +315,7 @@ const deleteUser = async (req, res, next) => {
     if (user.role === 'student') {
       const result = await Enrollment.deleteMany({ student: user._id });
       deletedEnrollments = result.deletedCount;
+      await removeStudentLearningData(user._id);
     }
     await user.deleteOne();
     await recordAudit(
@@ -503,6 +505,7 @@ const deleteCourse = async (req, res, next) => {
     if (!course) return res.status(404).json({ message: 'Course not found' });
     const result = await Enrollment.deleteMany({ course: course._id });
     await course.deleteOne();
+    await removeCourseLearningData(course._id);
     await recordAudit(
       req.user,
       'course.deleted',
