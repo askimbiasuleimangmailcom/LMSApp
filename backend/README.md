@@ -1,0 +1,179 @@
+# LMS backend administration
+
+## Account roles
+
+- **Student** accounts are available through public registration.
+- **Instructor** accounts are assigned by an administrator and can manage their own courses.
+- **Sub Admin** (`admin`) accounts can manage courses and student/instructor roles, but cannot assign or manage administrator roles.
+- **Super Admin** accounts can assign all roles and manage platform-wide courses.
+
+Public registration cannot create staff or administrator accounts.
+
+## Create the first Super Admin
+
+Set these values in `backend/.env` before running the bootstrap command:
+
+```text
+SUPER_ADMIN_NAME=Platform Owner
+SUPER_ADMIN_EMAIL=owner@example.com
+SUPER_ADMIN_PASSWORD=use-a-unique-password-of-at-least-12-characters
+SUPER_ADMIN_PHONE=+254700000000
+```
+
+Then run:
+
+```powershell
+cd C:\LMSApp\backend
+npm run bootstrap:super-admin
+```
+
+The command creates the initial account only when no Super Admin exists. It will not promote an existing account or print the password. If the account you want to promote already exists, bootstrap a different unused email first, then promote that account from the console. Keep `.env` private and remove the bootstrap credentials after setup.
+
+After signing in, use the Admin console to promote existing accounts to instructor, admin, or Super Admin roles. Only a Super Admin can assign or manage administrator roles. The last active Super Admin cannot be demoted, suspended, or deleted.
+
+## Super Admin console
+
+The console provides:
+
+- Platform summaries and account counts by role.
+- User search and role/status filters, individual or bulk role assignment, and reversible account suspension.
+- Course search, editing, publishing/archiving, and permanent deletion.
+- Enrollment creation, search, progress review, and removal.
+- Searchable audit history for administrator changes.
+
+Suspended users cannot sign in or use existing sessions. Reactivating an account restores access.
+
+Permanent deletion is guarded:
+
+- A student deletion also removes that student's enrollments and progress.
+- An instructor account with owned courses cannot be deleted until those courses are reassigned or removed.
+- Deleting a course removes its enrollments and progress. Archiving instead hides it from the public catalog and prevents new enrollments.
+- The last active Super Admin is protected from role removal, suspension, or deletion.
+
+## Account profiles
+
+Student registration collects first name, last name, email, phone number, and
+password confirmation. Students may also add optional academic, personal, and
+guardian/emergency-contact details. Each signed-in account can edit common
+contact information and the fields for its current role from **Profile**.
+Staff accounts continue to be assigned by administrators; this does not add
+public staff registration or change the existing role permissions.
+
+Profile photos are optional for every role. JPG, PNG, and WEBP uploads are
+limited to 5 MB and stored under `backend/uploads/profile`; accounts without a
+photo display their initials. Back up this directory with the database and
+configure persistent storage if the backend is deployed on replaceable or
+multiple server instances. Existing profile details are not required to be
+backfilled, so current accounts can update them over time.
+
+LMS course assignments and enrollments remain in their existing course and
+enrollment records rather than being duplicated in profile fields. Super Admin
+recovery contacts are profile information only; 2FA recovery remains the
+audited Super Admin reset flow.
+
+## Two-factor authentication
+
+Sub Admin and Super Admin accounts must enroll in at least one second factor at
+sign-in. Students and instructors can optionally enable an authenticator app
+(TOTP) or email verification in **Security**. Admins can enable both methods and
+must keep at least one active. Authenticator setup secrets are encrypted at rest;
+email codes expire after 10 minutes and have limited attempts.
+
+Set `TWO_FACTOR_ENCRYPTION_KEY` to a private, base64-encoded 32-byte random key
+in `backend/.env`. Generate one locally with:
+
+```powershell
+node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('base64') + '\n')"
+```
+
+Keep this key backed up securely. Losing it makes stored authenticator secrets
+unreadable; do not commit it or share it. Email verification additionally
+requires `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`,
+and `EMAIL_FROM`. Configure these with your mail provider's SMTP settings in
+`backend/.env`; email-based setup and verification will report an error until
+SMTP is configured. Authenticator-app verification works without SMTP.
+
+A Super Admin can use **Reset 2FA** on another account in the user list. This
+clears that account's factors and pending codes, records an audit event, and
+requires enrollment again at the next sign-in. It does not bypass verification
+or reset the Super Admin's own factors.
+
+## AI learning tools
+
+The AI Studio is available to every signed-in role, with role-specific features:
+
+- Students can ask questions about courses they can access, create practice quizzes,
+  summarize lessons, and get recommendations from the published catalog.
+- Instructors can draft course material using their own courses as context.
+  Generated drafts are not saved or published automatically.
+- Sub Admins get guidance for student/instructor administration and authorized
+  workflows. Super Admins get platform-level guidance.
+- Administrator assistants receive only the prompt; they cannot inspect live LMS
+  records or perform actions.
+
+The backend verifies authentication and role for each AI request, checks student
+course access and instructor course ownership, and keeps each conversation private
+to its owner and role. UI restrictions are not used as the authorization boundary.
+
+Configure one or more provider credentials in `backend/.env`; credentials stay on
+the server and are never sent to the browser:
+
+- `GEMINI_API_KEY` enables Kimbi, the LMS display name for Google's Gemini provider
+  (the default). `GEMINI_MODEL` optionally overrides the default model
+  (`gemini-3.5-flash-lite`).
+- `ANTHROPIC_API_KEY` enables Claude. `CLAUDE_MODEL` optionally overrides the
+  default model (`claude-sonnet-5-5`).
+- `COPILOT_GITHUB_TOKEN` enables Microsoft Copilot SDK. It must be a GitHub token
+  authorized for Copilot; Copilot access and billing are subject to the associated
+  account or organization. `COPILOT_MODEL` optionally selects a model.
+
+Restart the backend after changing provider configuration. The provider selector
+shows which providers are configured. AI requests are authenticated and rate
+limited. Course content sent to a provider is limited to the requested AI operation;
+do not put sensitive personal information in course material or prompts.
+
+Conversations are private to the account and role that created them, remain saved
+until deleted by their owner, and can be resumed from AI Studio. Administrators
+can search the learner directory and review each learner's conversations in
+read-only mode; instructor histories are not included in administrator review.
+Conversation and message history is paginated.
+
+The backend requires Node.js 22.12 or newer for the provider SDKs.
+
+## M-PESA course payments
+
+The Super Admin can configure each course as free, a one-time KES purchase with
+lifetime access, or a KES subscription with an administrator-selected term in
+days. Students can pay with a Daraja STK Push or a Paybill account reference.
+Subscription renewals are manual; a confirmed renewal extends from the later of
+the current expiry or the new payment date. Access is granted only after a
+successful M-PESA callback, never from a browser redirect or a learner-entered
+receipt.
+
+For sandbox testing, create a Daraja sandbox app with the M-PESA Express and C2B
+APIs enabled. Set these values in `backend/.env` (never commit or share the
+credentials):
+
+- `MPESA_ENV=sandbox`
+- `MPESA_CONSUMER_KEY` and `MPESA_CONSUMER_SECRET`
+- `MPESA_STK_SHORTCODE` (sandbox test default: `174379`) and
+  `MPESA_C2B_SHORTCODE` (sandbox test default: `600000`). The sandbox defaults
+  are used when these are blank; production should set the shortcodes assigned
+  to the merchant account.
+- `MPESA_PASSKEY` for STK Push
+- `MPESA_CALLBACK_BASE_URL` as a publicly reachable HTTPS backend origin
+- `MPESA_CALLBACK_TOKEN` as a private random value of at least 32 characters
+
+The C2B callback validates the shortcode, pending account reference, and exact
+KES amount before accepting the Paybill payment. Register the callback URLs
+against the shortcode after exposing the HTTPS backend:
+
+```powershell
+cd C:\LMSApp\backend
+npm run mpesa:register-c2b
+```
+
+Both callback routes and STK Push require the backend to be publicly reachable
+over HTTPS. Use a secure HTTPS tunnel for local sandbox testing. Do not use
+production credentials until the sandbox flow has been tested and the merchant
+account is approved. M-PESA callback tokens are redacted from development logs.

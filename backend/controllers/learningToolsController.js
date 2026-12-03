@@ -1,0 +1,569 @@
+const Assignment = require('../models/Assignment');
+const AssignmentSubmission = require('../models/AssignmentSubmission');
+const Course = require('../models/Course');
+const CourseEvent = require('../models/CourseEvent');
+const CourseResource = require('../models/CourseResource');
+const DiscussionPost = require('../models/DiscussionPost');
+const Enrollment = require('../models/Enrollment');
+const hasCourseAccess = require('../utils/courseAccess');
+const {
+  getLearningFilePath,
+  removeLearningFile,
+  storeLearningFile,
+} = require('../services/learningFileService');
+
+const isValidId = (id) => typeof id === 'string' && /^[0-9a-fA-F]{24}$/.test(id);
+const isInstructor = (user) => user.role === 'instructor';
+
+const getCourseAccess = async (courseId, user, res) => {
+  if (!isValidId(courseId)) {
+    res.status(400).json({ message: 'A valid course ID is required' });
+    return null;
+  }
+  const course = await Course.findById(courseId).select('title instructor accessType');
+  if (!course) {
+    res.status(404).json({ message: 'Course not found' });
+    return null;
+  }
+  if (user.role === 'student') {
+    const enrollment = await Enrollment.findOne({ student: user._id, course: course._id });
+    if (!enrollment || !hasCourseAccess(enrollment, course)) {
+      res.status(403).json({ message: 'You need active course access to use this feature' });
+      return null;
+    }
+  } else if (isInstructor(user) && course.instructor.toString() !== user._id.toString()) {
+    res.status(403).json({ message: 'You can only manage your own courses' });
+    return null;
+  }
+  return course;
+};
+
+const getAssignmentForUser = async (assignmentId, user, res) => {
+  if (!isValidId(assignmentId)) {
+    res.status(400).json({ message: 'Invalid assignment ID' });
+    return null;
+  }
+  const assignment = await Assignment.findById(assignmentId);
+  if (!assignment) {
+    res.status(404).json({ message: 'Assignment not found' });
+    return null;
+  }
+  const course = await getCourseAccess(String(assignment.course), user, res);
+  return course ? { assignment, course } : null;
+};
+
+const listAssignments = async (req, res, next) => {
+  try {
+    const course = await getCourseAccess(req.query.courseId, req.user, res);
+    if (!course) return;
+    const assignments = await Assignment.find({ course: course._id })
+      .sort({ dueAt: 1, createdAt: -1 })
+      .lean();
+
+    if (req.user.role === 'student') {
+      const submissions = await AssignmentSubmission.find({
+        course: course._id,
+        student: req.user._id,
+      }).lean();
+      const byAssignment = new Map(submissions.map((item) => [String(item.assignment), item]));
+      return res.status(200).json({
+        assignments: assignments.map((item) => ({
+          ...item,
+          submission: byAssignment.get(String(item._id)) || null,
+        })),
+      });
+    }
+
+    const submissions = await AssignmentSubmission.find({ course: course._id })
+      .populate('student', 'name email')
+      .populate('gradedBy', 'name')
+      .sort({ submittedAt: -1 })
+      .lean();
+    const byAssignment = new Map();
+    submissions.forEach((item) => {
+      const key = String(item.assignment);
+      if (!byAssignment.has(key)) byAssignment.set(key, []);
+      byAssignment.get(key).push(item);
+    });
+    return res.status(200).json({
+      assignments: assignments.map((item) => ({
+        ...item,
+        submissions: byAssignment.get(String(item._id)) || [],
+      })),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const createAssignment = async (req, res, next) => {
+  try {
+    if (!isInstructor(req.user)) {
+      return res.status(403).json({ message: 'Only course instructors can create assignments' });
+    }
+    const { courseId, title, instructions, dueAt, maxPoints = 100 } = req.body || {};
+    const course = await getCourseAccess(courseId, req.user, res);
+    if (!course) return;
+    const parsedDate = new Date(dueAt);
+    const parsedPoints = Number(maxPoints);
+    if (typeof title !== 'string' || !title.trim() || title.trim().length > 150) {
+      return res.status(400).json({ message: 'Assignment title is required and must be 150 characters or fewer' });
+    }
+    if (typeof instructions !== 'string' || !instructions.trim() || instructions.trim().length > 5000) {
+      return res.status(400).json({ message: 'Assignment instructions are required and must be 5,000 characters or fewer' });
+    }
+    if (!dueAt || Number.isNaN(parsedDate.getTime())) {
+      return res.status(400).json({ message: 'Enter a valid assignment due date' });
+    }
+    if (!Number.isInteger(parsedPoints) || parsedPoints < 1 || parsedPoints > 10000) {
+      return res.status(400).json({ message: 'Maximum points must be a whole number between 1 and 10,000' });
+    }
+
+    const assignment = await Assignment.create({
+      course: course._id,
+      instructor: req.user._id,
+      title: title.trim(),
+      instructions: instructions.trim(),
+      dueAt: parsedDate,
+      maxPoints: parsedPoints,
+    });
+    return res.status(201).json({ assignment });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const submitAssignment = async (req, res, next) => {
+  let storedFile = '';
+  try {
+    if (req.user.role !== 'student') {
+      return res.status(403).json({ message: 'Only students can submit assignments' });
+    }
+    const result = await getAssignmentForUser(req.params.assignmentId, req.user, res);
+    if (!result) return;
+    const { assignment, course } = result;
+    const existing = await AssignmentSubmission.findOne({
+      assignment: assignment._id,
+      student: req.user._id,
+    });
+    if (existing?.gradedAt) {
+      return res.status(409).json({ message: 'A graded submission can no longer be changed' });
+    }
+    const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
+    if (text.length > 20000) {
+      return res.status(400).json({ message: 'Submission text must be 20,000 characters or fewer' });
+    }
+    if (!text && !req.file && !existing?.file?.storageKey) {
+      return res.status(400).json({ message: 'Enter submission text or attach a PDF file' });
+    }
+    if (req.file) storedFile = await storeLearningFile(req.file);
+
+    const submission = existing || new AssignmentSubmission({
+      assignment: assignment._id,
+      course: course._id,
+      student: req.user._id,
+    });
+    const previousFile = submission.file?.storageKey;
+    submission.text = text;
+    if (storedFile) {
+      submission.file = {
+        storageKey: storedFile,
+        originalName: req.file.originalname.slice(0, 200),
+      };
+    }
+    submission.submittedAt = new Date();
+    await submission.save();
+    if (storedFile && previousFile) {
+      await removeLearningFile(previousFile).catch((error) => {
+        console.error(`Old assignment file cleanup failed: ${error.code || error.name}`);
+      });
+    }
+    return res.status(existing ? 200 : 201).json({ submission });
+  } catch (error) {
+    if (storedFile) {
+      await removeLearningFile(storedFile).catch((cleanupError) => {
+        console.error(`Assignment file cleanup failed: ${cleanupError.code || cleanupError.name}`);
+      });
+    }
+    if (error.code === 11000) {
+      return res.status(409).json({ message: 'An assignment submission already exists for this student' });
+    }
+    next(error);
+  }
+};
+
+const gradeSubmission = async (req, res, next) => {
+  try {
+    if (!isInstructor(req.user)) {
+      return res.status(403).json({ message: 'Only course instructors can grade submissions' });
+    }
+    if (!isValidId(req.params.submissionId)) {
+      return res.status(400).json({ message: 'Invalid submission ID' });
+    }
+    const submission = await AssignmentSubmission.findById(req.params.submissionId);
+    if (!submission) return res.status(404).json({ message: 'Submission not found' });
+    const result = await getAssignmentForUser(String(submission.assignment), req.user, res);
+    if (!result) return;
+    const { assignment } = result;
+    if (!Number.isFinite(req.body?.points) || req.body.points < 0 || req.body.points > assignment.maxPoints) {
+      return res.status(400).json({ message: `Grade must be between 0 and ${assignment.maxPoints}` });
+    }
+    if (typeof req.body.feedback !== 'string' || req.body.feedback.length > 5000) {
+      return res.status(400).json({ message: 'Feedback must be 5,000 characters or fewer' });
+    }
+    submission.points = req.body.points;
+    submission.feedback = req.body.feedback.trim();
+    submission.gradedBy = req.user._id;
+    submission.gradedAt = new Date();
+    await submission.save();
+    await submission.populate([
+      { path: 'student', select: 'name email' },
+      { path: 'gradedBy', select: 'name' },
+    ]);
+    return res.status(200).json({ submission });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const listGrades = async (req, res, next) => {
+  try {
+    const course = await getCourseAccess(req.query.courseId, req.user, res);
+    if (!course) return;
+    const filter = { course: course._id };
+    if (req.user.role === 'student') filter.student = req.user._id;
+    const submissions = await AssignmentSubmission.find(filter)
+      .populate('assignment', 'title dueAt maxPoints')
+      .populate('student', 'name email')
+      .populate('gradedBy', 'name')
+      .sort({ updatedAt: -1 })
+      .lean();
+    return res.status(200).json({ grades: submissions });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const listDiscussionPosts = async (req, res, next) => {
+  try {
+    const course = await getCourseAccess(req.query.courseId, req.user, res);
+    if (!course) return;
+    const posts = await DiscussionPost.find({ course: course._id })
+      .populate('author', 'name role avatar')
+      .populate('parent', 'content author')
+      .sort({ createdAt: 1 })
+      .lean();
+    return res.status(200).json({ posts });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const createDiscussionPost = async (req, res, next) => {
+  try {
+    if (req.user.role !== 'student') {
+      return res.status(403).json({ message: 'Only enrolled students can post or reply' });
+    }
+    const { courseId, parentId, content } = req.body || {};
+    const course = await getCourseAccess(courseId, req.user, res);
+    if (!course) return;
+    if (typeof content !== 'string' || !content.trim() || content.trim().length > 5000) {
+      return res.status(400).json({ message: 'Discussion posts must contain 1 to 5,000 characters' });
+    }
+    let parent = null;
+    if (parentId) {
+      if (!isValidId(parentId)) {
+        return res.status(400).json({ message: 'Invalid discussion reply target' });
+      }
+      parent = await DiscussionPost.findOne({ _id: parentId, course: course._id });
+      if (!parent) return res.status(404).json({ message: 'Discussion post not found' });
+      if (parent.parent) {
+        return res.status(400).json({ message: 'Reply to the original discussion topic' });
+      }
+    }
+    const post = await DiscussionPost.create({
+      course: course._id,
+      parent: parent?._id || null,
+      author: req.user._id,
+      content: content.trim(),
+    });
+    await post.populate('author', 'name role avatar');
+    return res.status(201).json({ post });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const deleteDiscussionPost = async (req, res, next) => {
+  try {
+    if (!isInstructor(req.user)) {
+      return res.status(403).json({ message: 'Only the course instructor can moderate discussions' });
+    }
+    if (!isValidId(req.params.postId)) {
+      return res.status(400).json({ message: 'Invalid discussion post ID' });
+    }
+    const post = await DiscussionPost.findById(req.params.postId);
+    if (!post) return res.status(404).json({ message: 'Discussion post not found' });
+    const course = await getCourseAccess(String(post.course), req.user, res);
+    if (!course) return;
+    await DiscussionPost.deleteMany({ $or: [{ _id: post._id }, { parent: post._id }] });
+    return res.status(200).json({ message: 'Discussion post removed' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const listSchedule = async (req, res, next) => {
+  try {
+    const course = await getCourseAccess(req.query.courseId, req.user, res);
+    if (!course) return;
+    const events = await CourseEvent.find({ course: course._id })
+      .sort({ startsAt: 1 })
+      .lean();
+    return res.status(200).json({ events });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const createScheduleEvent = async (req, res, next) => {
+  try {
+    if (!isInstructor(req.user)) {
+      return res.status(403).json({ message: 'Only course instructors can create schedule events' });
+    }
+    const {
+      courseId, title, description = '', startsAt, endsAt = null, location = '',
+    } = req.body || {};
+    const course = await getCourseAccess(courseId, req.user, res);
+    if (!course) return;
+    const startDate = new Date(startsAt);
+    const endDate = endsAt ? new Date(endsAt) : null;
+    if (typeof title !== 'string' || !title.trim() || title.trim().length > 150) {
+      return res.status(400).json({ message: 'Event title is required and must be 150 characters or fewer' });
+    }
+    if (Number.isNaN(startDate.getTime()) || (endDate && Number.isNaN(endDate.getTime()))) {
+      return res.status(400).json({ message: 'Enter valid event dates and times' });
+    }
+    if (endDate && endDate < startDate) {
+      return res.status(400).json({ message: 'Event end time must be after its start time' });
+    }
+    if (
+      typeof description !== 'string' || description.length > 2000 ||
+      typeof location !== 'string' || location.length > 250
+    ) {
+      return res.status(400).json({ message: 'Event details exceed the allowed length' });
+    }
+    const event = await CourseEvent.create({
+      course: course._id,
+      instructor: req.user._id,
+      title: title.trim(),
+      description: description.trim(),
+      startsAt: startDate,
+      endsAt: endDate,
+      location: location.trim(),
+    });
+    return res.status(201).json({ event });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const deleteScheduleEvent = async (req, res, next) => {
+  try {
+    if (!isInstructor(req.user)) {
+      return res.status(403).json({ message: 'Only course instructors can remove schedule events' });
+    }
+    if (!isValidId(req.params.eventId)) {
+      return res.status(400).json({ message: 'Invalid schedule event ID' });
+    }
+    const event = await CourseEvent.findById(req.params.eventId);
+    if (!event) return res.status(404).json({ message: 'Schedule event not found' });
+    const course = await getCourseAccess(String(event.course), req.user, res);
+    if (!course) return;
+    await event.deleteOne();
+    return res.status(200).json({ message: 'Schedule event removed' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const listResources = async (req, res, next) => {
+  try {
+    const course = await getCourseAccess(req.query.courseId, req.user, res);
+    if (!course) return;
+    const resources = await CourseResource.find({ course: course._id })
+      .sort({ createdAt: -1 })
+      .lean();
+    return res.status(200).json({
+      resources: resources.map((resource) => ({
+        ...resource,
+        downloadUrl: resource.type === 'file'
+          ? `/api/learning-tools/resources/${resource._id}/download`
+          : '',
+      })),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const createResource = async (req, res, next) => {
+  let storedFile = '';
+  try {
+    if (!isInstructor(req.user)) {
+      return res.status(403).json({ message: 'Only course instructors can add resources' });
+    }
+    const {
+      courseId, title, description = '', type, url = '',
+    } = req.body || {};
+    const course = await getCourseAccess(courseId, req.user, res);
+    if (!course) return;
+    if (typeof title !== 'string' || !title.trim() || title.trim().length > 150) {
+      return res.status(400).json({ message: 'Resource title is required and must be 150 characters or fewer' });
+    }
+    if (typeof description !== 'string' || description.length > 2000) {
+      return res.status(400).json({ message: 'Resource description must be 2,000 characters or fewer' });
+    }
+    if (!['file', 'link'].includes(type)) {
+      return res.status(400).json({ message: 'Choose a PDF file or an external link' });
+    }
+    if (type === 'file' && !req.file) {
+      return res.status(400).json({ message: 'Select a PDF file to upload' });
+    }
+    let safeUrl = '';
+    if (type === 'link') {
+      try {
+        const parsed = new URL(url);
+        if (!['http:', 'https:'].includes(parsed.protocol)) throw new Error('Unsupported protocol');
+        safeUrl = parsed.toString();
+      } catch {
+        return res.status(400).json({ message: 'Enter a valid HTTP or HTTPS resource link' });
+      }
+    }
+    if (req.file) storedFile = await storeLearningFile(req.file);
+    const resource = await CourseResource.create({
+      course: course._id,
+      instructor: req.user._id,
+      title: title.trim(),
+      description: description.trim(),
+      type,
+      url: safeUrl,
+      file: storedFile
+        ? { storageKey: storedFile, originalName: req.file.originalname.slice(0, 200) }
+        : undefined,
+    });
+    return res.status(201).json({
+      resource: {
+        ...resource.toObject(),
+        downloadUrl: storedFile ? `/api/learning-tools/resources/${resource._id}/download` : '',
+      },
+    });
+  } catch (error) {
+    if (storedFile) {
+      await removeLearningFile(storedFile).catch((cleanupError) => {
+        console.error(`Resource file cleanup failed: ${cleanupError.code || cleanupError.name}`);
+      });
+    }
+    next(error);
+  }
+};
+
+const deleteResource = async (req, res, next) => {
+  try {
+    if (!isInstructor(req.user)) {
+      return res.status(403).json({ message: 'Only course instructors can remove resources' });
+    }
+    if (!isValidId(req.params.resourceId)) {
+      return res.status(400).json({ message: 'Invalid resource ID' });
+    }
+    const resource = await CourseResource.findById(req.params.resourceId);
+    if (!resource) return res.status(404).json({ message: 'Resource not found' });
+    const course = await getCourseAccess(String(resource.course), req.user, res);
+    if (!course) return;
+    await resource.deleteOne();
+    if (resource.file?.storageKey) {
+      await removeLearningFile(resource.file.storageKey).catch((error) => {
+        console.error(`Resource file cleanup failed: ${error.code || error.name}`);
+      });
+    }
+    return res.status(200).json({ message: 'Resource removed' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const downloadResource = async (req, res, next) => {
+  try {
+    if (!isValidId(req.params.resourceId)) {
+      return res.status(400).json({ message: 'Invalid resource ID' });
+    }
+    const resource = await CourseResource.findById(req.params.resourceId);
+    if (!resource || resource.type !== 'file' || !resource.file?.storageKey) {
+      return res.status(404).json({ message: 'Resource file not found' });
+    }
+    const course = await getCourseAccess(String(resource.course), req.user, res);
+    if (!course) return;
+    return res.download(
+      getLearningFilePath(resource.file.storageKey),
+      resource.file.originalName,
+      (error) => {
+        if (error && !res.headersSent) {
+          res.status(404).json({ message: 'Resource file is no longer available' });
+        } else if (error) {
+          next(error);
+        }
+      },
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+const downloadSubmission = async (req, res, next) => {
+  try {
+    if (!isValidId(req.params.submissionId)) {
+      return res.status(400).json({ message: 'Invalid submission ID' });
+    }
+    const submission = await AssignmentSubmission.findById(req.params.submissionId);
+    if (!submission || !submission.file?.storageKey) {
+      return res.status(404).json({ message: 'Submission file not found' });
+    }
+    if (req.user.role === 'student' && String(submission.student) !== String(req.user._id)) {
+      return res.status(403).json({ message: 'You can only access your own submission files' });
+    }
+    const course = await getCourseAccess(String(submission.course), req.user, res);
+    if (!course) return;
+    return res.download(
+      getLearningFilePath(submission.file.storageKey),
+      submission.file.originalName,
+      (error) => {
+        if (error && !res.headersSent) {
+          res.status(404).json({ message: 'Submission file is no longer available' });
+        } else if (error) {
+          next(error);
+        }
+      },
+    );
+  } catch (error) {
+    next(error);
+  }
+};
+
+module.exports = {
+  createAssignment,
+  createDiscussionPost,
+  createResource,
+  createScheduleEvent,
+  deleteDiscussionPost,
+  deleteResource,
+  deleteScheduleEvent,
+  downloadResource,
+  downloadSubmission,
+  gradeSubmission,
+  listAssignments,
+  listDiscussionPosts,
+  listGrades,
+  listResources,
+  listSchedule,
+  submitAssignment,
+};

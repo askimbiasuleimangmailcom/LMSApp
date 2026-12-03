@@ -1,0 +1,69 @@
+import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
+import api from '../services/api.js'
+import Navbar from '../components/Navbar.jsx'
+import CourseAccessBadge from '../components/CourseAccessBadge.jsx'
+import { useAuth } from '../context/useAuth.js'
+
+function InstructorDashboard() {
+  const { user } = useAuth()
+  const isInstructor = user?.role === 'instructor'
+  const [courses, setCourses] = useState([])
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    if (!user?._id) return
+
+    let active = true
+    api.get('/courses', {
+      params: isInstructor ? { instructor: user._id, limit: 100 } : { limit: 100 },
+    })
+      .then(({ data }) => {
+        if (active) setCourses(data.courses)
+      })
+      .catch((requestError) => {
+        if (active) setError(requestError.response?.data?.message || 'Unable to load courses')
+      })
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+
+    return () => { active = false }
+  }, [isInstructor, user?._id])
+
+  const deleteCourse = async (courseId) => {
+    if (!window.confirm('Delete this course?')) return
+
+    try {
+      await api.delete(`/courses/${courseId}`)
+      setCourses((current) => current.filter((course) => course._id !== courseId))
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Unable to delete course')
+    }
+  }
+
+  return (
+    <div className="site-shell">
+      <Navbar />
+      <main className="page dashboard-page">
+        <div className="container">
+        <div className="page-header"><div><p className="eyebrow">{isInstructor ? 'Instructor workspace' : 'Administration'}</p><h1 className="page-title">{isInstructor ? 'My courses' : 'Course management'}</h1><p className="page-subtitle">{isInstructor ? 'Create and manage your learning programs.' : 'Manage courses across the learning platform.'}</p></div><div className="dashboard-actions">{isInstructor && <Link className="btn btn-secondary" to="/ai">AI content assistant</Link>}<Link className="btn btn-primary" to="/instructor/courses/new">Create course</Link></div></div>
+        {loading && <div className="empty-state">Loading courses...</div>}
+        {error && <p className="alert" role="alert">{error}</p>}
+        {!loading && courses.length === 0 && <div className="empty-state"><h2>Create your first course</h2><p className="muted">Share your knowledge with students.</p><Link className="btn btn-primary" style={{marginTop:'18px'}} to="/instructor/courses/new">Create course</Link></div>}
+        <section className="instructor-grid">
+          {courses.map((course) => (
+            <article className="card instructor-card" key={course._id}>
+              {course.thumbnail && <Link className="dashboard-cover-link" to={`/courses/${course._id}`} aria-label={`View ${course.title}`}><img src={course.thumbnail} alt={course.title} /></Link>}
+              <div><p className="course-kicker">Published course</p><CourseAccessBadge course={course} /><h2>{course.title}</h2><p className="muted">{course.lessons?.length || 0} lessons</p><div className="card-actions"><Link className="btn btn-secondary" to={`/instructor/courses/${course._id}/edit`}>Edit course</Link><button className="btn btn-danger" type="button" onClick={() => deleteCourse(course._id)}>Delete</button></div></div>
+            </article>
+          ))}
+        </section>
+        </div>
+      </main>
+    </div>
+  )
+}
+
+export default InstructorDashboard

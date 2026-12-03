@@ -1,0 +1,41 @@
+import { Link } from 'react-router-dom'
+import CourseAccessBadge from './CourseAccessBadge.jsx'
+
+function CourseCard({ course }) {
+  const isPaidCourse = ['one_time', 'subscription'].includes(course.accessType)
+
+  return (
+    <article className="card course-card">
+      {course.thumbnail ? (
+        <Link className="course-cover-link" to={`/courses/${course._id}`} aria-label={`Open ${course.title}`}>
+          <img className="course-cover" src={course.thumbnail} alt={course.title} />
+        </Link>
+      ) : (
+        <Link className="course-cover-link" to={`/courses/${course._id}`} aria-label={`Open ${course.title}`}>
+          <div className="course-cover course-cover-fallback" aria-hidden="true">
+            <svg width="44" height="44" viewBox="0 0 24 24" fill="none"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5v-16Z" stroke="currentColor" strokeWidth="1.5"/><path d="M4 19a2 2 0 0 1 2-2h14" stroke="currentColor" strokeWidth="1.5"/></svg>
+          </div>
+        </Link>
+      )}
+      <div className="course-card-body">
+        <h2>{course.title}</h2>
+        <p className="course-description">{course.description}</p>
+        <div className="course-meta">
+          {course.instructor && <span>By {course.instructor.name}</span>}
+          <span>{course.lessons?.length || 0} lessons</span>
+        </div>
+        <CourseAccessBadge course={course} />
+        {isPaidCourse && (
+          <p className="course-price">
+            KES {course.priceKes?.toLocaleString()} · {course.accessType === 'subscription'
+              ? `${course.subscriptionDays} days`
+              : 'Lifetime access'}
+          </p>
+        )}
+        <Link className="course-link" to={`/courses/${course._id}`}>View course <span aria-hidden="true">→</span></Link>
+      </div>
+    </article>
+  )
+}
+
+export default CourseCard

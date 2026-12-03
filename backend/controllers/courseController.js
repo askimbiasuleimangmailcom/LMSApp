@@ -1,0 +1,364 @@
+const Course = require('../models/Course');
+const Enrollment = require('../models/Enrollment');
+const AdminAuditLog = require('../models/AdminAuditLog');
+const hasCourseAccess = require('../utils/courseAccess');
+
+const isValidId = (id) => /^[0-9a-fA-F]{24}$/.test(id);
+const isPlatformAdmin = (user) => ['admin', 'superadmin'].includes(user.role);
+const canManageCourse = (user, course) =>
+  isPlatformAdmin(user) || course.instructor.toString() === user._id.toString();
+
+const createCourse = async (req, res, next) => {
+  try {
+    const { title, description, thumbnail = '' } = req.body;
+
+    if (!title || !description) {
+      return res.status(400).json({ message: 'Title and description are required' });
+    }
+
+    const course = await Course.create({
+      title,
+      description,
+      thumbnail,
+      instructor: req.user._id,
+    });
+
+    await course.populate('instructor', 'name email avatar');
+    res.status(201).json({ course });
+  } catch (error) {
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({ message: Object.values(error.errors)[0].message });
+    }
+    next(error);
+  }
+};
+
+const getAllCourses = async (req, res, next) => {
+  try {
+    const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 12, 1), 100);
+    const skip = (page - 1) * limit;
+
+    const filter = {};
+    filter.status = { $ne: 'archived' };
+    if (req.user.role === 'instructor') {
+      filter.instructor = req.user._id;
+    } else if (req.query.instructor && isValidId(req.query.instructor)) {
+      filter.instructor = req.query.instructor;
+    }
+    if (req.query.search?.trim()) {
+      filter.$text = { $search: req.query.search.trim() };
+    }
+
+    const [courses, total] = await Promise.all([
+      Course.find(filter)
+        .select('title description thumbnail instructor status accessType priceKes subscriptionDays lessons._id')
+        .populate('instructor', 'name email avatar')
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit),
+      Course.countDocuments(filter),
+    ]);
+
+    res.status(200).json({
+      courses,
+      pagination: { page, limit, total, pages: Math.ceil(total / limit) },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const getCourseById = async (req, res, next) => {
+  try {
+    if (!isValidId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid course ID' });
+    }
+
+    const course = await Course.findById(req.params.id).populate(
+      'instructor',
+      'name email avatar'
+    );
+
+    if (!course) {
+      return res.status(404).json({ message: 'Course not found' });
+    }
+
+    if (req.user.role === 'instructor' && !canManageCourse(req.user, course)) {
+      return res.status(403).json({ message: 'You can only view your own courses' });
+    }
+
+    if (req.user.role === 'student' && course.accessType !== 'free') {
+      const enrollment = await Enrollment.findOne({
+        student: req.user._id,
+        course: course._id,
+      });
+      if (!hasCourseAccess(enrollment, course)) {
+        course.lessons.forEach((lesson) => {
+          lesson.videoUrl = '';
+          lesson.content = '';
+          lesson.objectives = [];
+          lesson.keyTakeaways = [];
+        });
+      }
+    }
+
+    res.status(200).json({ course });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const updateCourse = async (req, res, next) => {
+  try {
+    if (!isValidId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid course ID' });
+    }
+
+    const course = await Course.findById(req.params.id);
+    if (!course) {
+      return res.status(404).json({ message: 'Course not found' });
+    }
+
+    if (!canManageCourse(req.user, course)) {
+      return res.status(403).json({ message: 'You can only update your own courses' });
+    }
+
+    const allowedFields = ['title', 'description', 'thumbnail'];
+    const changedFields = [];
+    allowedFields.forEach((field) => {
+      if (req.body[field] !== undefined && course[field] !== req.body[field]) {
+        course[field] = req.body[field];
+        changedFields.push(field);
+      }
+    });
+
+    await course.save();
+    if (['admin', 'superadmin'].includes(req.user.role) && changedFields.length) {
+      await AdminAuditLog.create({
+        actorId: req.user._id,
+        actorName: req.user.name,
+        actorEmail: req.user.email,
+        action: 'course.updated',
+        entityType: 'course',
+        entityId: course._id.toString(),
+        entityName: course.title,
+        details: `Updated ${changedFields.join(', ')}`,
+      });
+    }
+    await course.populate('instructor', 'name email avatar');
+    res.status(200).json({ course });
+  } catch (error) {
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({ message: Object.values(error.errors)[0].message });
+    }
+    next(error);
+  }
+};
+
+const deleteCourse = async (req, res, next) => {
+  try {
+    if (!isValidId(req.params.id)) {
+      return res.status(400).json({ message: 'Invalid course ID' });
+    }
+
+    const course = await Course.findById(req.params.id);
+    if (!course) {
+      return res.status(404).json({ message: 'Course not found' });
+    }
+
+    if (!canManageCourse(req.user, course)) {
+      return res.status(403).json({ message: 'You can only delete your own courses' });
+    }
+
+    const [enrollmentResult] = await Promise.all([
+      Enrollment.deleteMany({ course: course._id }),
+      course.deleteOne(),
+    ]);
+    if (['admin', 'superadmin'].includes(req.user.role)) {
+      await AdminAuditLog.create({
+        actorId: req.user._id,
+        actorName: req.user.name,
+        actorEmail: req.user.email,
+        action: 'course.deleted',
+        entityType: 'course',
+        entityId: course._id.toString(),
+        entityName: course.title,
+        details: `Course deleted; ${enrollmentResult.deletedCount} enrollment(s) and progress record(s) removed`,
+      });
+    }
+    res.status(200).json({ message: 'Course deleted successfully' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const findOwnedCourse = async (req, res) => {
+  if (!isValidId(req.params.courseId)) {
+    res.status(400).json({ message: 'Invalid course ID' });
+    return null;
+  }
+
+  const course = await Course.findById(req.params.courseId);
+  if (!course) {
+    res.status(404).json({ message: 'Course not found' });
+    return null;
+  }
+
+  if (!canManageCourse(req.user, course)) {
+    res.status(403).json({ message: 'You can only manage lessons for your own courses' });
+    return null;
+  }
+
+  return course;
+};
+
+const addLesson = async (req, res, next) => {
+  try {
+    const course = await findOwnedCourse(req, res);
+    if (!course) return;
+
+    const {
+      title,
+      videoUrl = '',
+      content = '',
+      duration = 0,
+      chapterTitle = '',
+      subchapterTitle = '',
+      objectives = [],
+      keyTakeaways = [],
+    } = req.body;
+    if (!title?.trim()) {
+      return res.status(400).json({ message: 'Lesson title is required' });
+    }
+
+    course.lessons.push({
+      title: title.trim(),
+      videoUrl,
+      content,
+      duration,
+      order: course.lessons.length,
+      chapterTitle,
+      subchapterTitle,
+      objectives,
+      keyTakeaways,
+    });
+
+    await course.save();
+    const lesson = course.lessons[course.lessons.length - 1];
+    res.status(201).json({ lesson });
+  } catch (error) {
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({ message: Object.values(error.errors)[0].message });
+    }
+    next(error);
+  }
+};
+
+const editLesson = async (req, res, next) => {
+  try {
+    const course = await findOwnedCourse(req, res);
+    if (!course) return;
+
+    if (!isValidId(req.params.lessonId)) {
+      return res.status(400).json({ message: 'Invalid lesson ID' });
+    }
+
+    const lesson = course.lessons.id(req.params.lessonId);
+    if (!lesson) {
+      return res.status(404).json({ message: 'Lesson not found' });
+    }
+
+    const allowedFields = [
+      'title',
+      'videoUrl',
+      'content',
+      'duration',
+      'chapterTitle',
+      'subchapterTitle',
+      'objectives',
+      'keyTakeaways',
+    ];
+    allowedFields.forEach((field) => {
+      if (req.body[field] !== undefined) lesson[field] = req.body[field];
+    });
+
+    await course.save();
+    res.status(200).json({ lesson });
+  } catch (error) {
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({ message: Object.values(error.errors)[0].message });
+    }
+    next(error);
+  }
+};
+
+const deleteLesson = async (req, res, next) => {
+  try {
+    const course = await findOwnedCourse(req, res);
+    if (!course) return;
+
+    if (!isValidId(req.params.lessonId)) {
+      return res.status(400).json({ message: 'Invalid lesson ID' });
+    }
+
+    const lesson = course.lessons.id(req.params.lessonId);
+    if (!lesson) {
+      return res.status(404).json({ message: 'Lesson not found' });
+    }
+
+    lesson.deleteOne();
+    course.lessons
+      .sort((a, b) => a.order - b.order)
+      .forEach((item, index) => { item.order = index; });
+
+    await course.save();
+    res.status(200).json({ message: 'Lesson deleted successfully' });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const reorderLessons = async (req, res, next) => {
+  try {
+    const course = await findOwnedCourse(req, res);
+    if (!course) return;
+
+    const { lessonIds } = req.body;
+    if (!Array.isArray(lessonIds) || lessonIds.length !== course.lessons.length) {
+      return res.status(400).json({ message: 'lessonIds must contain every lesson exactly once' });
+    }
+
+    const lessonMap = new Map(course.lessons.map((lesson) => [lesson._id.toString(), lesson]));
+    const uniqueIds = new Set(lessonIds);
+
+    if (
+      uniqueIds.size !== lessonIds.length ||
+      lessonIds.some((id) => !lessonMap.has(id))
+    ) {
+      return res.status(400).json({ message: 'lessonIds contains missing or duplicate lessons' });
+    }
+
+    course.lessons = lessonIds.map((id, index) => {
+      const lesson = lessonMap.get(id);
+      lesson.order = index;
+      return lesson;
+    });
+    await course.save();
+    res.status(200).json({ lessons: course.lessons });
+  } catch (error) {
+    next(error);
+  }
+};
+
+module.exports = {
+  createCourse,
+  getAllCourses,
+  getCourseById,
+  updateCourse,
+  deleteCourse,
+  addLesson,
+  editLesson,
+  deleteLesson,
+  reorderLessons,
+};
