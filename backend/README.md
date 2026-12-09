@@ -40,6 +40,14 @@ The command creates the initial account only when no Super Admin exists. It will
 
 After signing in, use the Admin console to promote existing accounts to instructor, admin, or Super Admin roles. Only a Super Admin can assign or manage administrator roles. The last active Super Admin cannot be demoted, suspended, or deleted.
 
+To change the login email of the existing Super Admin, first verify that the
+new email address is controlled by you. Set `SUPER_ADMIN_CURRENT_EMAIL` and
+`SUPER_ADMIN_NEW_EMAIL` as temporary environment variables for the Render
+service, then run `node scripts/changeSuperAdminEmail.js` from the backend
+service's Shell. The script updates only the matching Super Admin and refuses
+to use an email already assigned to another account. It preserves the password
+and two-factor settings. Remove both temporary variables after it succeeds.
+
 ## Super Admin console
 
 The console provides:
