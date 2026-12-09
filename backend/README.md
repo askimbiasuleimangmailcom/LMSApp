@@ -1,5 +1,14 @@
 # LMS backend administration
 
+## Render backend and Vercel frontend
+
+Set `VITE_API_URL` in Vercel to the Render service URL ending in `/api`, for
+example `https://your-service.onrender.com/api`. In Render, set `CLIENT_URL` to
+the exact Vercel site origin, such as `https://your-project.vercel.app`. To allow
+more than one deployed frontend origin, put the comma-separated origins in
+`CLIENT_URLS`. Origins must include `https://` and must not include a path.
+Redeploy the frontend after changing Vercel environment variables.
+
 ## Account roles
 
 - **Student** accounts are available through public registration.

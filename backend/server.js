@@ -17,6 +17,28 @@ const { stopCopilotClient } = require('./controllers/aiController');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+const isProduction = process.env.NODE_ENV === 'production';
+const configuredClientOrigins = [
+  ...(process.env.CLIENT_URL || '').split(','),
+  ...(process.env.CLIENT_URLS || '').split(','),
+].map((origin) => origin.trim()).filter(Boolean);
+const allowedClientOrigins = configuredClientOrigins.length
+  ? [...new Set(configuredClientOrigins.map((value) => {
+    const url = new URL(value);
+    if (!['http:', 'https:'].includes(url.protocol) || url.pathname !== '/' || url.search || url.hash) {
+      throw new Error('CLIENT_URL and CLIENT_URLS must contain only HTTP(S) origins without paths');
+    }
+    return url.origin;
+  }))]
+  : isProduction ? [] : ['http://localhost:5173'];
+
+if (process.env.RENDER === 'true' || process.env.RENDER_SERVICE_ID) {
+  app.set('trust proxy', 1);
+}
+
+if (isProduction && !allowedClientOrigins.length) {
+  console.warn('No CLIENT_URL or CLIENT_URLS configured; cross-origin browser requests will be blocked.');
+}
 
 connectDB();
 
@@ -32,7 +54,12 @@ app.use(helmet({
 }));
 app.use(
   cors({
-    origin: process.env.CLIENT_URL || 'http://localhost:5173',
+    origin(origin, callback) {
+      if (!origin || allowedClientOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      return callback(null, false);
+    },
     credentials: true,
   })
 );
