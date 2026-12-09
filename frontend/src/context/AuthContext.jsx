@@ -76,6 +76,17 @@ export function AuthProvider({ children }) {
     }
   }, [completeLogin])
 
+  const loginWithGoogle = useCallback(async (credential, role) => {
+    setLoading(true)
+    try {
+      const { data } = await api.post('/auth/google', { credential, role })
+      if (data.token) completeLogin(data)
+      return data
+    } finally {
+      setLoading(false)
+    }
+  }, [completeLogin])
+
   const register = useCallback(async (details) => {
     setLoading(true)
     try {
@@ -95,8 +106,8 @@ export function AuthProvider({ children }) {
   }, [])
 
   const value = useMemo(
-    () => ({ user, loading, authReady, login, completeLogin, updateUser, register, logout, isAuthenticated: Boolean(user) }),
-    [user, loading, authReady, login, completeLogin, updateUser, register, logout],
+    () => ({ user, loading, authReady, login, loginWithGoogle, completeLogin, updateUser, register, logout, isAuthenticated: Boolean(user) }),
+    [user, loading, authReady, login, loginWithGoogle, completeLogin, updateUser, register, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

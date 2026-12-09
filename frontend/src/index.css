@@ -231,6 +231,10 @@ a { text-decoration: none; }
 .auth-aside-label { white-space:nowrap; }
 .auth-form { display:grid; gap:17px; }
 .auth-submit { width:100%; margin-top:5px; }
+.google-sign-in { display:grid; justify-items:center; gap:14px; margin-top:20px; }
+.google-divider { display:flex; align-items:center; gap:12px; width:100%; color:#98a2b3; font-size:12px; }
+.google-divider:before,.google-divider:after { content:""; height:1px; flex:1; background:#e4e9f2; }
+.google-button { min-height:40px; }
 .auth-switch { margin-top:22px!important; text-align:center; font-size:14px; }
 .auth-switch a { color:#3157d5; font-weight:800; }
 .dashboard-page { padding:48px 0 72px; }

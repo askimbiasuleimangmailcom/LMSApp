@@ -20,7 +20,16 @@ const PORT = process.env.PORT || 5000;
 
 connectDB();
 
-app.use(helmet());
+app.use(helmet({
+  contentSecurityPolicy: {
+    directives: {
+      scriptSrc: ["'self'", 'https://accounts.google.com'],
+      styleSrc: ["'self'", 'https://accounts.google.com/gsi/style'],
+      frameSrc: ["'self'", 'https://accounts.google.com'],
+      connectSrc: ["'self'", 'https://accounts.google.com'],
+    },
+  },
+}));
 app.use(
   cors({
     origin: process.env.CLIENT_URL || 'http://localhost:5173',

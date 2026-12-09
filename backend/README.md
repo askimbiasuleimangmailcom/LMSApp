@@ -71,6 +71,15 @@ enrollment records rather than being duplicated in profile fields. Super Admin
 recovery contacts are profile information only; 2FA recovery remains the
 audited Super Admin reset flow.
 
+## Google sign-in
+
+Create a Google OAuth client ID for a Web application and add the app's frontend
+origins to its authorized JavaScript origins. Set the same client ID as
+`GOOGLE_CLIENT_ID` in `backend/.env` and `VITE_GOOGLE_CLIENT_ID` in
+`frontend/.env`. Restart the backend and rebuild/restart the frontend after
+changing these values. Google sign-in creates student accounts only; existing
+accounts retain their assigned role and two-factor requirements.
+
 ## Course workspace
 
 The signed-in **Workspace** menu provides Assignments, Group discussion,

@@ -3,6 +3,7 @@ const { rateLimit } = require('express-rate-limit');
 const {
   changePassword,
   getCurrentUser,
+  googleLogin,
   login,
   register,
   updateProfile,
@@ -37,9 +38,16 @@ const passwordLimit = rateLimit({
   standardHeaders: 'draft-8',
   legacyHeaders: false,
 });
+const googleLoginLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+});
 
 router.post('/register', profileLimit, profilePhotoUpload, register);
 router.post('/login', login);
+router.post('/google', googleLoginLimit, googleLogin);
 router.get('/me', protect, getCurrentUser);
 router.patch('/profile', protect, profileLimit, profilePhotoUpload, updateProfile);
 router.post('/change-password', protect, passwordLimit, changePassword);

@@ -1,4 +1,6 @@
+const { randomBytes } = require('node:crypto');
 const User = require('../models/User');
+const { OAuth2Client } = require('google-auth-library');
 const generateToken = require('../utils/generateToken');
 const { createChallengeToken } = require('../services/twoFactorService');
 const { removeProfilePhoto, storeProfilePhoto } = require('../services/profilePhotoService');
@@ -261,6 +263,89 @@ const login = async (req, res, next) => {
   }
 };
 
+const googleLogin = async (req, res, next) => {
+  try {
+    const { credential, role } = req.body || {};
+    if (typeof credential !== 'string' || !credential) {
+      return res.status(400).json({ message: 'A Google credential is required' });
+    }
+    if (role !== undefined && !['student', 'instructor', 'admin', 'superadmin'].includes(role)) {
+      return res.status(400).json({ message: 'Select a valid account type' });
+    }
+    if (!process.env.GOOGLE_CLIENT_ID) {
+      return res.status(503).json({ message: 'Google sign-in is not configured' });
+    }
+
+    const googleClient = new OAuth2Client(process.env.GOOGLE_CLIENT_ID);
+    let ticket;
+    try {
+      ticket = await googleClient.verifyIdToken({
+        idToken: credential,
+        audience: process.env.GOOGLE_CLIENT_ID,
+      });
+    } catch (error) {
+      if (error.name === 'GaxiosError') return next(error);
+      return res.status(401).json({ message: 'Google sign-in could not be verified' });
+    }
+    const googleUser = ticket.getPayload();
+    if (
+      !googleUser ||
+      googleUser.email_verified !== true ||
+      typeof googleUser.email !== 'string' ||
+      typeof googleUser.name !== 'string' ||
+      !googleUser.name.trim()
+    ) {
+      return res.status(401).json({ message: 'Google account could not be verified' });
+    }
+
+    const email = googleUser.email.trim().toLowerCase();
+    const user = await User.findOne({ email }).select(
+      '+twoFactorTotpSecret +twoFactorLastTotpStep +twoFactorChallengeId ' +
+      '+twoFactorChallengePurpose +twoFactorChallengeExpiresAt'
+    );
+    let authenticatedUser = user;
+    if (!authenticatedUser) {
+      if (role && role !== 'student') {
+        return res.status(403).json({
+          message: 'Public registration is limited to student accounts. Contact an administrator for staff access.',
+        });
+      }
+      const name = googleUser.name.trim();
+      const [firstName, ...lastName] = name.split(/\s+/);
+      authenticatedUser = await User.create({
+        name,
+        email,
+        password: randomBytes(32).toString('hex'),
+        role: 'student',
+        profile: { firstName, lastName: lastName.join(' ') },
+      });
+    }
+
+    if (!authenticatedUser.isActive) {
+      return res.status(403).json({ message: 'This account has been suspended. Contact an administrator.' });
+    }
+    if (role && authenticatedUser.role !== role) {
+      return res.status(403).json({
+        message: 'This account does not have the selected access type. Choose the correct account type.',
+      });
+    }
+
+    const methods = authenticatedUser.twoFactorMethods || [];
+    if (authenticatedUser.twoFactorSetupRequired ||
+      (isTwoFactorRequired(authenticatedUser.role) && !methods.length)) {
+      return await createLoginChallenge(authenticatedUser, 'setup', res);
+    }
+    if (methods.length) return await createLoginChallenge(authenticatedUser, 'login', res);
+
+    return res.status(200).json({
+      user: publicUser(authenticatedUser),
+      token: generateToken(authenticatedUser._id),
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 const getCurrentUser = async (req, res) => {
   res.status(200).json({
     user: {
@@ -269,4 +354,4 @@ const getCurrentUser = async (req, res) => {
   });
 };
 
-module.exports = { changePassword, getCurrentUser, login, register, updateProfile };
+module.exports = { changePassword, getCurrentUser, googleLogin, login, register, updateProfile };
