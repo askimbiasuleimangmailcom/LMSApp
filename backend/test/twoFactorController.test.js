@@ -1,9 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const jwt = require('jsonwebtoken');
 const speakeasy = require('speakeasy');
 const User = require('../models/User');
 const { encryptSecret } = require('../services/twoFactorService');
-const { verifyCode } = require('../controllers/twoFactorController');
+const { beginSetup, verifyCode } = require('../controllers/twoFactorController');
 
 const response = () => ({
   statusCode: 200,
@@ -16,6 +17,40 @@ const response = () => ({
     this.body = payload;
     return this;
   },
+});
+
+test('already-enabled method during required setup routes to login verification', async (t) => {
+  const previousJwtSecret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'test-jwt-secret-for-existing-factor';
+  t.after(() => {
+    if (previousJwtSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previousJwtSecret;
+  });
+
+  const user = {
+    _id: '0123456789abcdef01234567',
+    twoFactorMethods: ['totp'],
+    twoFactorChallengeId: 'setup-challenge',
+    twoFactorChallengeAttempts: 2,
+    twoFactorChallengePurpose: 'setup',
+    twoFactorChallengeExpiresAt: new Date(Date.now() + 60_000),
+    save: async () => {},
+  };
+  const res = response();
+  await beginSetup({
+    body: { method: 'totp' },
+    twoFactorUser: user,
+    twoFactorPurpose: 'two_factor_setup',
+  }, res, (error) => { throw error; });
+
+  const decoded = jwt.verify(res.body.challengeToken, process.env.JWT_SECRET);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.requiresTwoFactor, true);
+  assert.deepEqual(res.body.methods, ['totp']);
+  assert.equal(decoded.purpose, 'two_factor_login');
+  assert.equal(user.twoFactorChallengeId, decoded.jti);
+  assert.equal(user.twoFactorChallengePurpose, 'login');
+  assert.equal(user.twoFactorChallengeAttempts, 0);
 });
 
 test('invalid TOTP cannot complete authenticator enrollment', async (t) => {
@@ -169,6 +204,7 @@ test('a valid TOTP consumes its login challenge before issuing a session', async
   assert.ok(res.body.token);
   assert.equal(update.filter.twoFactorChallengeId, 'challenge-id');
   assert.equal(update.changes.$set.twoFactorChallengeId, '');
+  assert.equal(update.changes.$set.twoFactorSetupRequired, false);
   assert.ok(update.changes.$set.twoFactorLastTotpStep >= currentStep - 1);
 
   user.twoFactorChallengeId = 'second-challenge';

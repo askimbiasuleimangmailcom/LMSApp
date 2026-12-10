@@ -3,6 +3,7 @@ const generateToken = require('../utils/generateToken');
 const emailService = require('../services/emailService');
 const {
   createEmailCode,
+  createChallengeToken,
   createTotpSetup,
   encryptSecret,
   hashEmailCode,
@@ -134,6 +135,20 @@ const beginSetup = async (req, res, next) => {
       return res.status(400).json({ message: 'Choose authenticator app or email verification' });
     }
     if (req.twoFactorUser.twoFactorMethods.includes(method)) {
+      if (req.twoFactorPurpose === 'two_factor_setup') {
+        const challenge = createChallengeToken(req.twoFactorUser._id, 'login');
+        req.twoFactorUser.twoFactorChallengeId = challenge.challengeId;
+        req.twoFactorUser.twoFactorChallengeAttempts = 0;
+        req.twoFactorUser.twoFactorChallengePurpose = 'login';
+        req.twoFactorUser.twoFactorChallengeExpiresAt = challenge.expiresAt;
+        await req.twoFactorUser.save();
+        return res.status(200).json({
+          requiresTwoFactor: true,
+          challengeToken: challenge.token,
+          methods: req.twoFactorUser.twoFactorMethods,
+          message: 'This method is already enabled. Verify with your current code to sign in.',
+        });
+      }
       return res.status(409).json({ message: 'This two-factor method is already enabled' });
     }
 
@@ -217,6 +232,7 @@ const verifyCode = async (req, res, next) => {
         twoFactorChallengePurpose: null,
         twoFactorChallengeExpiresAt: null,
         twoFactorChallengeAttempts: 0,
+        twoFactorSetupRequired: false,
       };
       const filter = challengeFilter(user, 'login');
       if (method === 'totp') {

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Navigate, useLocation, useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import api from '../services/api.js'
 import Navbar from '../components/Navbar.jsx'
 import { useAuth } from '../context/useAuth.js'
@@ -25,9 +25,11 @@ function TwoFactorSettings() {
   const [removalPassword, setRemovalPassword] = useState('')
   const [removalCode, setRemovalCode] = useState('')
   const [removalEmailSent, setRemovalEmailSent] = useState(false)
+  const [restartSignIn, setRestartSignIn] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+  const verificationInProgress = useRef(false)
 
   useEffect(() => {
     if (setupToken) return undefined
@@ -50,19 +52,52 @@ function TwoFactorSettings() {
   if (setupToken && !state?.user) return <Navigate to="/login" replace />
 
   const challengeData = setupToken ? { challengeToken: setupToken } : {}
+  const handleChallengeError = (requestError) => {
+    const message = requestError.response?.data?.message || ''
+    const alreadyEnabled = requestError.response?.status === 409 && /already enabled/i.test(message)
+    const challengeExpired = requestError.response?.status === 401 && /challenge|token/i.test(message)
+    setRestartSignIn(alreadyEnabled || challengeExpired)
+    if (alreadyEnabled && setupToken) {
+      return 'This method is already active. Sign in again and verify with its current code.'
+    }
+    if (challengeExpired) {
+      return 'This setup session expired. Sign in again to get a fresh setup session.'
+    }
+    if (requestError.response?.status === 401 &&
+        /verification code is invalid or expired/i.test(message)) {
+      return pendingMethod === 'totp'
+        ? 'That code changed or was not accepted. Enter the latest 6-digit code from your authenticator app; you do not need a new QR while this setup session is active.'
+        : 'That email code was not accepted or has expired. Request another email code and enter the newest one.'
+    }
+    return message || (!requestError.response
+      ? 'Could not reach the server. Check your connection and try again.'
+      : '')
+  }
   const startSetup = async (method) => {
     setBusy(true)
     setError('')
+    setRestartSignIn(false)
     setNotice('')
     setCode('')
     try {
       const { data } = await api.post('/auth/2fa/setup', { ...challengeData, method })
+      if (data.requiresTwoFactor && data.challengeToken && data.methods?.length) {
+        navigate('/two-factor/verify', {
+          replace: true,
+          state: {
+            challengeToken: data.challengeToken,
+            methods: data.methods,
+            returnTo: defaultRoute(state.user.role),
+          },
+        })
+        return
+      }
       setPendingMethod(method)
       setQrCodeDataUrl(data.qrCodeDataUrl || '')
       setEmailSent(method === 'email')
       setNotice(data.message)
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Unable to start two-factor setup')
+      setError(handleChallengeError(requestError) || 'Unable to start two-factor setup')
     } finally {
       setBusy(false)
     }
@@ -81,14 +116,18 @@ function TwoFactorSettings() {
       else setEmailSent(true)
       setNotice(data.message)
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Unable to send the verification code')
+      setError(handleChallengeError(requestError) || 'Unable to send the verification code')
     } finally {
       setBusy(false)
     }
   }
 
-  const verifySetup = async (event) => {
-    event.preventDefault()
+  const verifySetup = async (submittedCode) => {
+    if (submittedCode.length !== 6 ||
+        (pendingMethod === 'email' && !emailSent) ||
+        restartSignIn ||
+        verificationInProgress.current) return
+    verificationInProgress.current = true
     setBusy(true)
     setError('')
     setNotice('')
@@ -96,7 +135,7 @@ function TwoFactorSettings() {
       const { data } = await api.post('/auth/2fa/verify', {
         ...challengeData,
         method: pendingMethod,
-        code,
+        code: submittedCode,
       })
       if (setupToken) {
         completeLogin(data)
@@ -111,9 +150,28 @@ function TwoFactorSettings() {
       setEmailSent(false)
       setNotice(data.message)
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Unable to verify the setup code')
+      setError(handleChallengeError(requestError) || 'Unable to verify the setup code')
+      if (requestError.response?.status === 401 &&
+          /verification code is invalid or expired/i.test(requestError.response?.data?.message || '')) {
+        setCode('')
+      }
     } finally {
+      verificationInProgress.current = false
       setBusy(false)
+    }
+  }
+
+  const submitSetupForm = (event) => {
+    event.preventDefault()
+    void verifySetup(code)
+  }
+
+  const updateSetupCode = (event) => {
+    const nextCode = event.target.value.replace(/\D/g, '').slice(0, 6)
+    setCode(nextCode)
+    setError('')
+    if (nextCode.length === 6 && (pendingMethod !== 'email' || emailSent)) {
+      void verifySetup(nextCode)
     }
   }
 
@@ -170,6 +228,13 @@ function TwoFactorSettings() {
             </>
           )}
           {error && <p className="alert" role="alert">{error}</p>}
+          {restartSignIn && setupToken && (
+            <p className="muted">
+              This setup session can’t continue. Sign in again to get a fresh challenge.
+              {' '}
+              <Link to="/login" replace>Sign in again</Link>
+            </p>
+          )}
           {notice && <p className="admin-notice" role="status">{notice}</p>}
           {loading ? <div className="empty-state">Loading security settings...</div> : (
             <>
@@ -192,26 +257,26 @@ function TwoFactorSettings() {
                 </div>
               )}
               {pendingMethod ? (
-                <form className="two-factor-setup-form" onSubmit={verifySetup}>
+                <form className="two-factor-setup-form" onSubmit={submitSetupForm}>
                   {pendingMethod === 'totp' && qrCodeDataUrl && (
                     <img className="two-factor-qr" src={qrCodeDataUrl} alt="Authenticator app setup QR code" />
                   )}
                   {pendingMethod === 'totp' ? (
-                    <p className="muted">Scan this QR code with your authenticator app, then enter the current 6-digit code.</p>
+                    <p className="muted">Scan this QR code with your authenticator app, then enter its current 6-digit code. Codes refresh about every 30 seconds; if one expires, enter the next code.</p>
                   ) : (
                     <>
                       <p className="muted">Enter the code sent to your account email.</p>
-                      {!emailSent && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => sendEmailCode('setup')}>Send email code</button>}
-                      {emailSent && <button className="text-button" type="button" disabled={busy} onClick={() => sendEmailCode('setup')}>Resend code</button>}
+                      {!emailSent && <button className="btn btn-secondary" type="button" disabled={busy || restartSignIn} onClick={() => sendEmailCode('setup')}>Send email code</button>}
+                      {emailSent && <button className="text-button" type="button" disabled={busy || restartSignIn} onClick={() => sendEmailCode('setup')}>Resend code</button>}
                     </>
                   )}
                   <label className="field">
                     <span>6-digit verification code</span>
-                    <input className="input" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,8}" maxLength="8" required value={code} onChange={(event) => setCode(event.target.value)} />
+                    <input className="input" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength="6" required value={code} onChange={updateSetupCode} disabled={busy || restartSignIn} />
                   </label>
                   <div className="two-factor-actions">
-                    <button className="btn btn-primary" type="submit" disabled={busy || (pendingMethod === 'email' && !emailSent)}>{busy ? 'Verifying...' : 'Verify and enable'}</button>
-                    <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => { setPendingMethod(''); setQrCodeDataUrl(''); setCode(''); setNotice('') }}>Cancel</button>
+                    <button className="btn btn-primary" type="submit" disabled={busy || restartSignIn || code.length !== 6 || (pendingMethod === 'email' && !emailSent)}>{busy ? 'Verifying...' : 'Verify and enable'}</button>
+                    <button className="btn btn-secondary" type="button" disabled={busy || restartSignIn} onClick={() => { setPendingMethod(''); setQrCodeDataUrl(''); setCode(''); setNotice('') }}>Cancel</button>
                   </div>
                 </form>
               ) : null}

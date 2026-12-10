@@ -9,6 +9,20 @@ more than one deployed frontend origin, put the comma-separated origins in
 `CLIENT_URLS`. Origins must include `https://` and must not include a path.
 Redeploy the frontend after changing Vercel environment variables.
 
+## Local and online sign-in
+
+The local and online frontends use the same accounts when they send requests to
+the same backend API. Set `VITE_API_URL` in `frontend/.env` to the Render API
+URL (for example, `https://your-service.onrender.com/api`). Docker Compose uses
+that Vite setting too; if it is omitted, the frontend uses the local API at
+`http://localhost:5000/api`, whose accounts are separate unless its backend is
+configured to use the same database.
+
+For local browser development against Render, add `http://localhost:5173` to
+the comma-separated `CLIENT_URLS` value on Render, alongside the deployed
+frontend origin. Keep the local API and database configuration for testing
+changes without using online accounts or data.
+
 ## Account roles
 
 - **Student** accounts are available through public registration.
@@ -40,13 +54,15 @@ The command creates the initial account only when no Super Admin exists. It will
 
 After signing in, use the Admin console to promote existing accounts to instructor, admin, or Super Admin roles. Only a Super Admin can assign or manage administrator roles. The last active Super Admin cannot be demoted, suspended, or deleted.
 
-To change the login email of the existing Super Admin, first verify that the
-new email address is controlled by you. Set `SUPER_ADMIN_CURRENT_EMAIL` and
-`SUPER_ADMIN_NEW_EMAIL` as temporary environment variables for the Render
-service, then run `node scripts/changeSuperAdminEmail.js` from the backend
-service's Shell. The script updates only the matching Super Admin and refuses
-to use an email already assigned to another account. It preserves the password
-and two-factor settings. Remove both temporary variables after it succeeds.
+To recover the existing Super Admin when the password is unavailable, first
+verify that the new email address is controlled by you. Set
+`SUPER_ADMIN_CURRENT_EMAIL`, `SUPER_ADMIN_NEW_EMAIL`, and
+`SUPER_ADMIN_NEW_PASSWORD` as temporary environment variables for the Render
+service, then run `node scripts/recoverSuperAdmin.js` from the backend service's
+Shell. The script updates only the matching Super Admin, refuses to use an
+email already assigned to another account, and leaves two-factor settings
+unchanged. The new password must be at least 12 characters and no more than 72
+UTF-8 bytes. Remove all three temporary variables after it succeeds.
 
 ## Super Admin console
 

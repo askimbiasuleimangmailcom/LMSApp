@@ -252,10 +252,10 @@ const login = async (req, res, next) => {
     }
 
     const methods = user.twoFactorMethods || [];
-    if (user.twoFactorSetupRequired || (isTwoFactorRequired(user.role) && !methods.length)) {
+    if (methods.length) return await createLoginChallenge(user, 'login', res);
+    if (user.twoFactorSetupRequired || isTwoFactorRequired(user.role)) {
       return await createLoginChallenge(user, 'setup', res);
     }
-    if (methods.length) return await createLoginChallenge(user, 'login', res);
 
     res.status(200).json({ user: publicUser(user), token: generateToken(user._id) });
   } catch (error) {
@@ -331,11 +331,10 @@ const googleLogin = async (req, res, next) => {
     }
 
     const methods = authenticatedUser.twoFactorMethods || [];
-    if (authenticatedUser.twoFactorSetupRequired ||
-      (isTwoFactorRequired(authenticatedUser.role) && !methods.length)) {
+    if (methods.length) return await createLoginChallenge(authenticatedUser, 'login', res);
+    if (authenticatedUser.twoFactorSetupRequired || isTwoFactorRequired(authenticatedUser.role)) {
       return await createLoginChallenge(authenticatedUser, 'setup', res);
     }
-    if (methods.length) return await createLoginChallenge(authenticatedUser, 'login', res);
 
     return res.status(200).json({
       user: publicUser(authenticatedUser),

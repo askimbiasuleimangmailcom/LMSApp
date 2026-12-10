@@ -56,6 +56,42 @@ test('administrator login requires enrollment while a student without 2FA can si
   assert.equal(studentRes.body.requiresTwoFactor, undefined);
 });
 
+test('administrator with an enabled factor is prompted to verify it despite a stale setup flag', async (t) => {
+  const originalFindOne = User.findOne;
+  const previousSecret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'test-jwt-secret-for-auth-flow';
+  const user = {
+    _id: '0123456789abcdef01234567',
+    name: 'Test Admin',
+    email: 'admin@example.test',
+    role: 'superadmin',
+    isActive: true,
+    twoFactorMethods: ['totp'],
+    twoFactorSetupRequired: true,
+    comparePassword: async () => true,
+    save: async () => {},
+  };
+  User.findOne = () => ({ select: async () => user });
+  t.after(() => {
+    User.findOne = originalFindOne;
+    if (previousSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previousSecret;
+  });
+
+  const res = response();
+  await login(
+    { body: { email: user.email, password: 'valid-password', role: 'superadmin' } },
+    res,
+    (error) => { throw error; }
+  );
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.requiresTwoFactor, true);
+  assert.deepEqual(res.body.methods, ['totp']);
+  assert.equal(res.body.requiresTwoFactorSetup, false);
+  assert.ok(res.body.challengeToken);
+});
+
 test('normal protected routes reject purpose-scoped challenge tokens', async (t) => {
   const previousSecret = process.env.JWT_SECRET;
   process.env.JWT_SECRET = 'test-jwt-secret-for-auth-flow';
