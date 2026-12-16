@@ -109,7 +109,7 @@ const sendEmailCode = async (req, res) => {
     return res.status(503).json({
       message: error.message.includes('not configured')
         ? error.message
-        : 'Unable to send the verification email. Check the SMTP configuration.',
+        : 'Unable to send the verification email. Check the Brevo API configuration.',
     });
   }
 
@@ -161,7 +161,7 @@ const sendAuthenticatorRecoveryCode = async (req, res, next) => {
       return res.status(503).json({
         message: error.message.includes('not configured')
           ? error.message
-          : 'Unable to send the recovery email. Check the SMTP configuration.',
+          : 'Unable to send the recovery email. Check the Brevo API configuration.',
       });
     }
 

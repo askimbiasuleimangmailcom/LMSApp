@@ -370,7 +370,7 @@ const requestEmailLoginCode = async (req, res, next) => {
       return res.status(503).json({
         message: error.message.includes('not configured')
           ? error.message
-          : 'Unable to send the sign-in email. Check the SMTP configuration.',
+          : 'Unable to send the sign-in email. Check the Brevo API configuration.',
       });
     }
 

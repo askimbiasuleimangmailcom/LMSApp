@@ -41,7 +41,7 @@ Public registration cannot create staff or administrator accounts.
 ## Student email sign-in
 
 Students can sign in either with their password or by requesting a one-time code
-sent to their account email. Configure the SMTP settings described below for
+sent to their account email. Configure the Brevo API settings described below for
 email delivery. The code is valid for up to 10 minutes, and its sign-in
 challenge expires after 5 minutes. If a student has enabled email as a second
 factor, this email code satisfies that check; other enabled factors, such as an
@@ -90,10 +90,10 @@ in normally. On an authenticator-only challenge, choose **Send recovery code to
 account email**, enter the emailed code, then scan the new authenticator QR and
 verify its current six-digit code. This recovery clears the old 2FA methods and
 requires fresh enrollment; it does not let the account sign in without 2FA.
-Email recovery requires SMTP to be configured and the account email mailbox to
+Email recovery requires Brevo to be configured and the account email mailbox to
 be accessible.
 
-If SMTP is unavailable or the Super Admin cannot access the account email,
+If Brevo is unavailable or the Super Admin cannot access the account email,
 recover the account's 2FA out-of-band using the local script. It resets factors
 only for the specified active Super Admin; it does not change the password or
 email.
@@ -219,11 +219,11 @@ node -e "process.stdout.write(require('node:crypto').randomBytes(32).toString('b
 ```
 
 Keep this key backed up securely. Losing it makes stored authenticator secrets
-unreadable; do not commit it or share it. Email verification additionally
-requires `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`,
-and `EMAIL_FROM`. Configure these with your mail provider's SMTP settings in
-`backend/.env`; email-based setup and verification will report an error until
-SMTP is configured. Authenticator-app verification works without SMTP.
+unreadable; do not commit it or share it. Email verification uses Brevo's
+transactional email API and requires `BREVO_SENDER_EMAIL` (a verified sender
+address) and `BREVO_API_KEY` in `backend/.env`. No SMTP variables are required.
+Email-based setup, sign-in, and recovery report an error until Brevo is
+configured. Authenticator-app verification works without Brevo.
 
 Authenticator codes refresh about every 30 seconds; if a code expires, enter
 the current code from the authenticator app. The five-minute sign-in challenge
@@ -234,7 +234,7 @@ account in the Admin console. The user must then sign in and enroll a new
 authenticator. To reduce lockouts, users can also enable email verification in
 **Security** as an alternative factor. A sole Super Admin who has lost their
 authenticator can use the email recovery steps above if they still know their
-password, can access the account email, and SMTP is configured. Otherwise use
+password, can access the account email, and Brevo is configured. Otherwise use
 the out-of-band recovery procedure above. Do not manually change authentication
 fields in the database.
 
