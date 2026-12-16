@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
+import PasswordInput from '../components/PasswordInput.jsx'
 import api from '../services/api.js'
 import Navbar from '../components/Navbar.jsx'
 import { useAuth } from '../context/useAuth.js'
@@ -216,13 +217,13 @@ function TwoFactorSettings() {
           <p className="eyebrow">Account security</p>
           <h1>{setupToken ? 'Secure your account' : 'Two-factor authentication'}</h1>
           {setupToken ? (
-            <p className="muted">Set up at least one verification method before continuing to your account.</p>
+            <p className="muted">Set up at least one verification method before continuing. You can choose an authenticator app or email, then add the other later in Security.</p>
           ) : (
             <>
               <p className="muted">
                 {required
-                  ? 'Administrator accounts must keep at least one second factor enabled.'
-                  : 'Add an authenticator app or email verification to protect your account.'}
+                  ? 'Non-student accounts must keep at least one second factor enabled. Enable another method before disabling your only active method.'
+                  : 'Enable an authenticator app or email verification to protect your account. You can disable either method later.'}
               </p>
               {user && <p className="muted">Signed in as {user.email}</p>}
             </>
@@ -250,7 +251,7 @@ function TwoFactorSettings() {
                         disabled={busy || (required && methods.length <= 1)}
                         onClick={() => beginRemove(method)}
                       >
-                        Remove
+                        Disable
                       </button>
                     </div>
                   )) : <p className="muted">No methods enabled.</p>}
@@ -282,8 +283,8 @@ function TwoFactorSettings() {
               ) : null}
               {!setupToken && removingMethod && (
                 <form className="two-factor-setup-form" onSubmit={removeMethod}>
-                  <h2>Remove {methodLabels[removingMethod]}</h2>
-                  <label className="field"><span>Current password</span><input className="input" type="password" autoComplete="current-password" required value={removalPassword} onChange={(event) => setRemovalPassword(event.target.value)} /></label>
+                  <h2>Disable {methodLabels[removingMethod]}</h2>
+                  <PasswordInput id="remove-two-factor-password" label="Current password" autoComplete="current-password" required value={removalPassword} onChange={(event) => setRemovalPassword(event.target.value)} />
                   {removingMethod === 'email' && !removalEmailSent && (
                     <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => sendEmailCode('remove')}>Send email code</button>
                   )}
@@ -295,15 +296,15 @@ function TwoFactorSettings() {
                     <input className="input" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,8}" maxLength="8" required value={removalCode} onChange={(event) => setRemovalCode(event.target.value)} />
                   </label>
                   <div className="two-factor-actions">
-                    <button className="btn btn-danger" type="submit" disabled={busy || (removingMethod === 'email' && !removalEmailSent)}>{busy ? 'Removing...' : 'Confirm removal'}</button>
+                    <button className="btn btn-danger" type="submit" disabled={busy || (removingMethod === 'email' && !removalEmailSent)}>{busy ? 'Disabling...' : 'Confirm disable'}</button>
                     <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => setRemovingMethod('')}>Cancel</button>
                   </div>
                 </form>
               )}
               {!pendingMethod && !setupToken && (
                 <div className="two-factor-actions">
-                  {!methods.includes('totp') && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => startSetup('totp')}>Add authenticator app</button>}
-                  {!methods.includes('email') && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => startSetup('email')}>Add email verification</button>}
+                  {!methods.includes('totp') && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => startSetup('totp')}>Enable authenticator app</button>}
+                  {!methods.includes('email') && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => startSetup('email')}>Enable email verification</button>}
                 </div>
               )}
               {setupToken && !pendingMethod && (

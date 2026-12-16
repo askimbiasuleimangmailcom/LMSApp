@@ -131,7 +131,7 @@ const userSchema = new mongoose.Schema(
     },
     twoFactorEmailCodePurpose: {
       type: String,
-      enum: ['setup', 'login', 'remove', null],
+      enum: ['setup', 'login', 'remove', 'passwordless_login', 'recovery', null],
       default: null,
       select: false,
     },
@@ -157,7 +157,7 @@ const userSchema = new mongoose.Schema(
     },
     twoFactorChallengePurpose: {
       type: String,
-      enum: ['login', 'setup', null],
+      enum: ['login', 'setup', 'email_login', null],
       default: null,
       select: false,
     },

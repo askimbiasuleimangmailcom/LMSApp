@@ -2,14 +2,22 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import AuthAside from '../components/AuthAside.jsx'
 import AuthBrand from '../components/AuthBrand.jsx'
+import PasswordInput from '../components/PasswordInput.jsx'
+import api from '../services/api.js'
 import { useAuth } from '../context/useAuth.js'
 
 function Login() {
-  const { login, loginWithGoogle, loading } = useAuth()
+  const { login, loginWithGoogle, completeLogin, loading } = useAuth()
   const navigate = useNavigate()
   const location = useLocation()
   const [form, setForm] = useState({ role: 'student', email: '', password: '' })
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [emailLoginMode, setEmailLoginMode] = useState(false)
+  const [emailCodeSent, setEmailCodeSent] = useState(false)
+  const [emailChallengeToken, setEmailChallengeToken] = useState('')
+  const [emailCode, setEmailCode] = useState('')
+  const [emailBusy, setEmailBusy] = useState(false)
   const googleButton = useRef(null)
   const googleResponseHandler = useRef(null)
   const googleClientId = import.meta.env.VITE_GOOGLE_CLIENT_ID
@@ -43,6 +51,7 @@ function Login() {
           challengeToken: result.challengeToken,
           methods: result.methods,
           returnTo,
+          user,
         },
       })
     } else {
@@ -58,6 +67,23 @@ function Login() {
       setError(requestError.response?.data?.message || 'Unable to sign in with Google')
     }
   }, [finishSignIn, form.role, loginWithGoogle])
+
+  const requestEmailLoginCode = async () => {
+    setEmailBusy(true)
+    setError('')
+    setNotice('')
+    setEmailCode('')
+    try {
+      const { data } = await api.post('/auth/email-login', { email: form.email })
+      setEmailChallengeToken(data.challengeToken)
+      setEmailCodeSent(true)
+      setNotice(data.message)
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Unable to send a sign-in code')
+    } finally {
+      setEmailBusy(false)
+    }
+  }
 
   useEffect(() => {
     googleResponseHandler.current = handleGoogleCredential
@@ -113,11 +139,43 @@ function Login() {
   const handleSubmit = async (event) => {
     event.preventDefault()
     setError('')
+    setNotice('')
+    if (emailLoginMode) {
+      if (!emailCodeSent) {
+        await requestEmailLoginCode()
+        return
+      }
+
+      setEmailBusy(true)
+      try {
+        const { data } = await api.post('/auth/email-login/verify', {
+          challengeToken: emailChallengeToken,
+          code: emailCode,
+        })
+        if (data.token) completeLogin(data)
+        finishSignIn(data)
+      } catch (requestError) {
+        setError(requestError.response?.data?.message || 'Unable to verify the sign-in code')
+      } finally {
+        setEmailBusy(false)
+      }
+      return
+    }
+
     try {
       finishSignIn(await login(form))
     } catch (requestError) {
       setError(requestError.response?.data?.message || 'Unable to log in')
     }
+  }
+
+  const switchEmailLoginMode = (enabled) => {
+    setEmailLoginMode(enabled)
+    setEmailCodeSent(false)
+    setEmailChallengeToken('')
+    setEmailCode('')
+    setError('')
+    setNotice('')
   }
 
   return (
@@ -136,27 +194,74 @@ function Login() {
         <div className="auth-card">
           <AuthBrand />
           <h1>Welcome back</h1>
-          <p>Choose your account type to continue to the right workspace.</p>
+          <p>{emailLoginMode ? 'Sign in to a student account using a one-time email code.' : 'Choose your account type to continue to the right workspace.'}</p>
           {error && <p className="alert" role="alert">{error}</p>}
+          {notice && <p className="admin-notice" role="status">{notice}</p>}
           <form className="auth-form" onSubmit={handleSubmit}>
-            <div className="field">
-              <label htmlFor="login-role">Sign in as</label>
-              <select
-                id="login-role"
-                className="select"
-                value={form.role}
-                onChange={(event) => setForm({ ...form, role: event.target.value })}
-              >
-                <option value="student">Student</option>
-                <option value="instructor">Instructor</option>
-                <option value="admin">Sub Admin</option>
-                <option value="superadmin">Super Admin</option>
-              </select>
-            </div>
-            <div className="field"><label htmlFor="login-email">Email address</label><input id="login-email" className="input" type="email" autoComplete="email" autoCapitalize="none" spellCheck="false" required value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} /></div>
-            <div className="field"><label htmlFor="login-password">Password</label><input id="login-password" className="input" type="password" autoComplete="current-password" required value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} /></div>
-            <button className="btn btn-primary auth-submit" type="submit" disabled={loading}>{loading ? 'Signing in...' : 'Sign in'}</button>
+            {!emailLoginMode && (
+              <div className="field">
+                <label htmlFor="login-role">Sign in as</label>
+                <select
+                  id="login-role"
+                  className="select"
+                  value={form.role}
+                  onChange={(event) => setForm({ ...form, role: event.target.value })}
+                >
+                  <option value="student">Student</option>
+                  <option value="instructor">Instructor</option>
+                  <option value="admin">Sub Admin</option>
+                  <option value="superadmin">Super Admin</option>
+                </select>
+              </div>
+            )}
+            <div className="field"><label htmlFor="login-email">Email address</label><input id="login-email" className="input" type="email" autoComplete="email" autoCapitalize="none" spellCheck="false" required value={form.email} disabled={emailLoginMode && emailCodeSent} onChange={(event) => setForm({ ...form, email: event.target.value })} /></div>
+            {!emailLoginMode && <PasswordInput id="login-password" label="Password" autoComplete="current-password" required value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />}
+            {emailLoginMode && emailCodeSent && (
+              <div className="field">
+                <label htmlFor="login-email-code">6-digit email code</label>
+                <input
+                  id="login-email-code"
+                  className="input"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  maxLength="6"
+                  required
+                  value={emailCode}
+                  onChange={(event) => setEmailCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+                />
+              </div>
+            )}
+            <button className="btn btn-primary auth-submit" type="submit" disabled={emailLoginMode ? emailBusy || (emailCodeSent && emailCode.length !== 6) : loading}>
+              {emailLoginMode
+                ? emailBusy ? 'Please wait...' : emailCodeSent ? 'Verify and sign in' : 'Send email code'
+                : loading ? 'Signing in...' : 'Sign in'}
+            </button>
           </form>
+          {emailLoginMode && emailCodeSent && (
+            <>
+              <button className="text-button" type="button" disabled={emailBusy} onClick={requestEmailLoginCode}>
+                Resend sign-in code
+              </button>
+              <button className="text-button" type="button" disabled={emailBusy} onClick={() => {
+                setEmailCodeSent(false)
+                setEmailChallengeToken('')
+                setEmailCode('')
+                setError('')
+                setNotice('')
+              }}>
+                Use a different email address
+              </button>
+            </>
+          )}
+          {form.role === 'student' && (
+            <p className="auth-switch">
+              {emailLoginMode
+                ? <>Prefer your password? <button className="text-button" type="button" onClick={() => switchEmailLoginMode(false)}>Sign in with password</button></>
+                : <>Student? <button className="text-button" type="button" onClick={() => switchEmailLoginMode(true)}>Sign in with an email code</button></>}
+            </p>
+          )}
           {googleClientId && (
             <div className="google-sign-in">
               <span className="google-divider">or continue with</span>

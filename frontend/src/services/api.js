@@ -32,6 +32,7 @@ api.interceptors.response.use(
     if (
       error.response?.status === 401 &&
       !error.config?.url?.startsWith('/auth/2fa/') &&
+      !error.config?.url?.startsWith('/auth/email-login') &&
       !isProfileUpdate &&
       ((failedToken && currentToken === failedToken) || !currentToken)
     ) {

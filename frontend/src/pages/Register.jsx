@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import AuthAside from '../components/AuthAside.jsx'
 import AuthBrand from '../components/AuthBrand.jsx'
+import PasswordInput from '../components/PasswordInput.jsx'
 import { useAuth } from '../context/useAuth.js'
 
 const photoTypes = ['image/jpeg', 'image/png', 'image/webp']
@@ -116,8 +117,8 @@ function Register() {
               <label className="field"><span>Middle name</span><input className="input" name="middleName" maxLength="80" autoComplete="additional-name" value={form.middleName} onChange={updateField} /></label>
               <label className="field"><span>Phone number *</span><input className="input" name="phoneNumber" type="tel" required maxLength="24" autoComplete="tel" value={form.phoneNumber} onChange={updateField} /></label>
               <label className="field field-span-two"><span>Email address *</span><input className="input" name="email" type="email" required autoComplete="email" value={form.email} onChange={updateField} /></label>
-              <label className="field"><span>Password *</span><input className="input" name="password" type="password" required minLength="8" autoComplete="new-password" value={form.password} onChange={updateField} /></label>
-              <label className="field"><span>Confirm password *</span><input className="input" name="confirmPassword" type="password" required minLength="8" autoComplete="new-password" value={form.confirmPassword} onChange={updateField} /></label>
+              <PasswordInput id="register-password" label="Password *" name="password" required minLength="8" autoComplete="new-password" value={form.password} onChange={updateField} />
+              <PasswordInput id="register-confirm-password" label="Confirm password *" name="confirmPassword" required minLength="8" autoComplete="new-password" value={form.confirmPassword} onChange={updateField} />
             </div>
             <label className="field">
               <span>Profile photo (optional)</span>

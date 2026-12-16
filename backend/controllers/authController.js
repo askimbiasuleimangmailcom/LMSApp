@@ -1,12 +1,25 @@
 const { randomBytes } = require('node:crypto');
+const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { OAuth2Client } = require('google-auth-library');
 const generateToken = require('../utils/generateToken');
-const { createChallengeToken } = require('../services/twoFactorService');
+const emailService = require('../services/emailService');
+const {
+  createChallengeToken,
+  createEmailCode,
+  createEmailLoginChallengeToken,
+  hashEmailCode,
+  verifyEmailCode,
+} = require('../services/twoFactorService');
 const { removeProfilePhoto, storeProfilePhoto } = require('../services/profilePhotoService');
 const { normalizeProfile, selectProfileForRole } = require('../utils/userProfile');
 
-const isTwoFactorRequired = (role) => ['admin', 'superadmin'].includes(role);
+const isTwoFactorRequired = (role) => ['instructor', 'admin', 'superadmin'].includes(role);
+const EMAIL_CODE_TTL_MS = 10 * 60 * 1000;
+const EMAIL_CODE_RESEND_MS = 60 * 1000;
+const MAX_EMAIL_LOGIN_ATTEMPTS = 5;
+const EMAIL_LOGIN_RESPONSE = 'If an active student account exists for this email, a sign-in code will be sent. Wait 60 seconds before requesting another code.';
+const INVALID_EMAIL_LOGIN_CODE = 'The email sign-in code is invalid or expired. Request a new code.';
 const publicUser = (user) => ({
   _id: user._id,
   name: user.name,
@@ -253,13 +266,228 @@ const login = async (req, res, next) => {
 
     const methods = user.twoFactorMethods || [];
     if (methods.length) return await createLoginChallenge(user, 'login', res);
-    if (user.twoFactorSetupRequired || isTwoFactorRequired(user.role)) {
+    if (isTwoFactorRequired(user.role) || (user.twoFactorSetupRequired && user.role !== 'student')) {
       return await createLoginChallenge(user, 'setup', res);
     }
 
     res.status(200).json({ user: publicUser(user), token: generateToken(user._id) });
   } catch (error) {
     next(error);
+  }
+};
+
+const requestEmailLoginCode = async (req, res, next) => {
+  try {
+    const email = typeof req.body?.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ message: 'Enter a valid email address' });
+    }
+
+    const user = await User.findOne({ email }).select(
+      '+twoFactorEmailLastSentAt +twoFactorEmailCodeHash +twoFactorEmailCodeExpiresAt ' +
+      '+twoFactorEmailCodePurpose +twoFactorEmailCodeAttempts +twoFactorChallengeId ' +
+      '+twoFactorChallengePurpose +twoFactorChallengeExpiresAt'
+    );
+    if (!user || user.role !== 'student' || !user.isActive) {
+      const challenge = createEmailLoginChallengeToken();
+      return res.status(200).json({ message: EMAIL_LOGIN_RESPONSE, challengeToken: challenge.token });
+    }
+
+    const now = new Date();
+    const resendAfter = new Date(now.getTime() - EMAIL_CODE_RESEND_MS);
+    if (user.twoFactorEmailLastSentAt &&
+        user.twoFactorEmailLastSentAt > resendAfter &&
+        user.twoFactorChallengePurpose === 'email_login' &&
+        user.twoFactorChallengeExpiresAt > now) {
+      const challenge = createEmailLoginChallengeToken(user.twoFactorChallengeId);
+      return res.status(200).json({ message: EMAIL_LOGIN_RESPONSE, challengeToken: challenge.token });
+    }
+
+    const challenge = createEmailLoginChallengeToken();
+    const code = createEmailCode();
+    const updated = await User.updateOne(
+      {
+        _id: user._id,
+        role: 'student',
+        isActive: true,
+        $or: [
+          { twoFactorEmailLastSentAt: null },
+          { twoFactorEmailLastSentAt: { $lte: resendAfter } },
+        ],
+      },
+      {
+        $set: {
+          twoFactorChallengeId: challenge.challengeId,
+          twoFactorChallengePurpose: 'email_login',
+          twoFactorChallengeAttempts: 0,
+          twoFactorChallengeExpiresAt: challenge.expiresAt,
+          twoFactorEmailCodeHash: hashEmailCode(code),
+          twoFactorEmailCodeExpiresAt: new Date(now.getTime() + EMAIL_CODE_TTL_MS),
+          twoFactorEmailCodePurpose: 'passwordless_login',
+          twoFactorEmailCodeAttempts: 0,
+          twoFactorEmailLastSentAt: now,
+        },
+      }
+    );
+    if (!updated.matchedCount) {
+      const latestUser = await User.findById(user._id).select(
+        '+twoFactorChallengeId +twoFactorChallengePurpose +twoFactorChallengeExpiresAt'
+      );
+      if (latestUser?.twoFactorChallengePurpose === 'email_login' &&
+          latestUser.twoFactorChallengeExpiresAt > now) {
+        const latestChallenge = createEmailLoginChallengeToken(latestUser.twoFactorChallengeId);
+        return res.status(200).json({
+          message: EMAIL_LOGIN_RESPONSE,
+          challengeToken: latestChallenge.token,
+        });
+      }
+      const fallbackChallenge = createEmailLoginChallengeToken();
+      return res.status(200).json({ message: EMAIL_LOGIN_RESPONSE, challengeToken: fallbackChallenge.token });
+    }
+
+    try {
+      await emailService.sendTwoFactorCode({
+        email: user.email,
+        code,
+        purpose: 'passwordless sign-in',
+      });
+    } catch (error) {
+      await User.updateOne(
+        { _id: user._id, twoFactorChallengeId: challenge.challengeId },
+        {
+          $set: {
+            twoFactorChallengeId: '',
+            twoFactorChallengePurpose: null,
+            twoFactorChallengeExpiresAt: null,
+            twoFactorChallengeAttempts: 0,
+            twoFactorEmailCodeHash: '',
+            twoFactorEmailCodeExpiresAt: null,
+            twoFactorEmailCodePurpose: null,
+            twoFactorEmailCodeAttempts: 0,
+          },
+        }
+      );
+      return res.status(503).json({
+        message: error.message.includes('not configured')
+          ? error.message
+          : 'Unable to send the sign-in email. Check the SMTP configuration.',
+      });
+    }
+
+    return res.status(200).json({ message: EMAIL_LOGIN_RESPONSE, challengeToken: challenge.token });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+const recordEmailLoginFailure = async (user) => {
+  const identity = {
+    _id: user._id,
+    twoFactorChallengeId: user.twoFactorChallengeId,
+    twoFactorChallengePurpose: 'email_login',
+    twoFactorChallengeExpiresAt: { $gt: new Date() },
+  };
+  const increment = await User.updateOne(
+    { ...identity, twoFactorChallengeAttempts: { $lt: MAX_EMAIL_LOGIN_ATTEMPTS - 1 } },
+    { $inc: { twoFactorChallengeAttempts: 1 } }
+  );
+  if (increment.matchedCount) return;
+
+  await User.updateOne(
+    { ...identity, twoFactorChallengeAttempts: { $gte: MAX_EMAIL_LOGIN_ATTEMPTS - 1 } },
+    {
+      $set: {
+        twoFactorChallengeId: '',
+        twoFactorChallengePurpose: null,
+        twoFactorChallengeExpiresAt: null,
+        twoFactorChallengeAttempts: MAX_EMAIL_LOGIN_ATTEMPTS,
+        twoFactorEmailCodeHash: '',
+        twoFactorEmailCodeExpiresAt: null,
+        twoFactorEmailCodePurpose: null,
+        twoFactorEmailCodeAttempts: 0,
+      },
+    }
+  );
+};
+
+const verifyEmailLoginCode = async (req, res, next) => {
+  try {
+    const { challengeToken, code } = req.body || {};
+    if (!process.env.JWT_SECRET) {
+      return next(new Error('JWT_SECRET is not configured'));
+    }
+    let decoded;
+    try {
+      decoded = jwt.verify(challengeToken || '', process.env.JWT_SECRET);
+    } catch (error) {
+      if (error.name === 'JsonWebTokenError' || error.name === 'TokenExpiredError') {
+        return res.status(401).json({ message: INVALID_EMAIL_LOGIN_CODE });
+      }
+      return next(error);
+    }
+    if (decoded.purpose !== 'passwordless_email_login' || typeof decoded.jti !== 'string') {
+      return res.status(401).json({ message: INVALID_EMAIL_LOGIN_CODE });
+    }
+
+    const user = await User.findOne({
+      twoFactorChallengeId: decoded.jti,
+      twoFactorChallengePurpose: 'email_login',
+      twoFactorChallengeExpiresAt: { $gt: new Date() },
+      twoFactorChallengeAttempts: { $lt: MAX_EMAIL_LOGIN_ATTEMPTS },
+      role: 'student',
+      isActive: true,
+    }).select(
+      '+twoFactorEmailCodeHash +twoFactorEmailCodeExpiresAt +twoFactorEmailCodePurpose ' +
+      '+twoFactorEmailCodeAttempts +twoFactorChallengeId +twoFactorChallengeAttempts ' +
+      '+twoFactorChallengeExpiresAt'
+    );
+    const now = new Date();
+    const codeIsCurrent = user &&
+      user.twoFactorEmailCodePurpose === 'passwordless_login' &&
+      user.twoFactorEmailCodeExpiresAt > now &&
+      user.twoFactorEmailCodeAttempts < MAX_EMAIL_LOGIN_ATTEMPTS;
+    if (!codeIsCurrent || !verifyEmailCode(user.twoFactorEmailCodeHash, code)) {
+      if (user) await recordEmailLoginFailure(user);
+      return res.status(401).json({ message: INVALID_EMAIL_LOGIN_CODE });
+    }
+
+    const consumed = await User.updateOne(
+      {
+        _id: user._id,
+        role: 'student',
+        isActive: true,
+        twoFactorChallengeId: decoded.jti,
+        twoFactorChallengePurpose: 'email_login',
+        twoFactorChallengeExpiresAt: { $gt: now },
+        twoFactorChallengeAttempts: { $lt: MAX_EMAIL_LOGIN_ATTEMPTS },
+        twoFactorEmailCodeHash: user.twoFactorEmailCodeHash,
+        twoFactorEmailCodeExpiresAt: { $gt: now },
+        twoFactorEmailCodePurpose: 'passwordless_login',
+        twoFactorEmailCodeAttempts: { $lt: MAX_EMAIL_LOGIN_ATTEMPTS },
+      },
+      {
+        $set: {
+          twoFactorChallengeId: '',
+          twoFactorChallengePurpose: null,
+          twoFactorChallengeExpiresAt: null,
+          twoFactorChallengeAttempts: 0,
+          twoFactorEmailCodeHash: '',
+          twoFactorEmailCodeExpiresAt: null,
+          twoFactorEmailCodePurpose: null,
+          twoFactorEmailCodeAttempts: 0,
+        },
+      }
+    );
+    if (!consumed.matchedCount) {
+      return res.status(401).json({ message: INVALID_EMAIL_LOGIN_CODE });
+    }
+
+    if (user.twoFactorMethods?.length && !user.twoFactorMethods.includes('email')) {
+      return await createLoginChallenge(user, 'login', res);
+    }
+    return res.status(200).json({ user: publicUser(user), token: generateToken(user._id) });
+  } catch (error) {
+    return next(error);
   }
 };
 
@@ -332,7 +560,8 @@ const googleLogin = async (req, res, next) => {
 
     const methods = authenticatedUser.twoFactorMethods || [];
     if (methods.length) return await createLoginChallenge(authenticatedUser, 'login', res);
-    if (authenticatedUser.twoFactorSetupRequired || isTwoFactorRequired(authenticatedUser.role)) {
+    if (isTwoFactorRequired(authenticatedUser.role) ||
+        (authenticatedUser.twoFactorSetupRequired && authenticatedUser.role !== 'student')) {
       return await createLoginChallenge(authenticatedUser, 'setup', res);
     }
 
@@ -353,4 +582,13 @@ const getCurrentUser = async (req, res) => {
   });
 };
 
-module.exports = { changePassword, getCurrentUser, googleLogin, login, register, updateProfile };
+module.exports = {
+  changePassword,
+  getCurrentUser,
+  googleLogin,
+  login,
+  register,
+  requestEmailLoginCode,
+  updateProfile,
+  verifyEmailLoginCode,
+};

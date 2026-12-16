@@ -3,8 +3,15 @@ const assert = require('node:assert/strict');
 const jwt = require('jsonwebtoken');
 const speakeasy = require('speakeasy');
 const User = require('../models/User');
-const { encryptSecret } = require('../services/twoFactorService');
-const { beginSetup, verifyCode } = require('../controllers/twoFactorController');
+const AdminAuditLog = require('../models/AdminAuditLog');
+const { encryptSecret, hashEmailCode } = require('../services/twoFactorService');
+const {
+  beginSetup,
+  removeMethod,
+  sendAuthenticatorRecoveryCode,
+  verifyCode,
+  verifyAuthenticatorRecoveryCode,
+} = require('../controllers/twoFactorController');
 
 const response = () => ({
   statusCode: 200,
@@ -218,4 +225,187 @@ test('a valid TOTP consumes its login challenge before issuing a session', async
   }, replayRes, (error) => { throw error; });
   assert.equal(replayRes.statusCode, 401);
   assert.equal(replayRes.body.token, undefined);
+});
+
+test('only a Super Admin with an authenticator-only login challenge can request recovery email', async (t) => {
+  const originalSend = require('../services/emailService').sendTwoFactorCode;
+  const emailService = require('../services/emailService');
+  const previousSecret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'test-jwt-secret-for-recovery';
+  let sentMessage;
+  emailService.sendTwoFactorCode = async (message) => { sentMessage = message; };
+  t.after(() => {
+    emailService.sendTwoFactorCode = originalSend;
+    if (previousSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previousSecret;
+  });
+
+  const user = {
+    _id: '4123456789abcdef01234567',
+    name: 'Super Admin',
+    email: 'owner@example.test',
+    role: 'superadmin',
+    twoFactorMethods: ['totp'],
+    twoFactorChallengeId: 'login-challenge',
+    twoFactorChallengePurpose: 'login',
+    twoFactorChallengeExpiresAt: new Date(Date.now() + 60_000),
+    twoFactorChallengeAttempts: 0,
+    twoFactorEmailLastSentAt: null,
+    save: async () => {},
+  };
+  const res = response();
+  await sendAuthenticatorRecoveryCode({
+    body: { challengeToken: 'password-verified-challenge' },
+    twoFactorUser: user,
+    twoFactorPurpose: 'two_factor_login',
+  }, res, (error) => { throw error; });
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(user.twoFactorEmailCodePurpose, 'recovery');
+  assert.equal(sentMessage.email, user.email);
+  assert.equal(sentMessage.purpose, 'authenticator recovery');
+
+  const nonSuperAdminRes = response();
+  await sendAuthenticatorRecoveryCode({
+    twoFactorUser: { ...user, role: 'admin' },
+    twoFactorPurpose: 'two_factor_login',
+  }, nonSuperAdminRes, (error) => { throw error; });
+  assert.equal(nonSuperAdminRes.statusCode, 403);
+  assert.equal(sentMessage.email, user.email);
+});
+
+test('valid recovery email code clears old factors and issues a setup challenge', async (t) => {
+  const originalUpdateOne = User.updateOne;
+  const originalAuditCreate = AdminAuditLog.create;
+  const previousSecret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'test-jwt-secret-for-recovery';
+  let update;
+  let audit;
+  User.updateOne = async (filter, changes) => {
+    update = { filter, changes };
+    return { matchedCount: 1 };
+  };
+  AdminAuditLog.create = async (entry) => { audit = entry; return entry; };
+  t.after(() => {
+    User.updateOne = originalUpdateOne;
+    AdminAuditLog.create = originalAuditCreate;
+    if (previousSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previousSecret;
+  });
+
+  const code = '024681';
+  const user = {
+    _id: '5123456789abcdef01234567',
+    name: 'Super Admin',
+    email: 'owner@example.test',
+    role: 'superadmin',
+    isActive: true,
+    avatar: '',
+    createdAt: new Date(),
+    twoFactorMethods: ['totp'],
+    twoFactorTotpSecret: 'encrypted-secret',
+    twoFactorPendingTotpSecret: '',
+    twoFactorChallengeId: 'login-challenge',
+    twoFactorChallengePurpose: 'login',
+    twoFactorChallengeExpiresAt: new Date(Date.now() + 60_000),
+    twoFactorChallengeAttempts: 0,
+    twoFactorEmailCodeHash: hashEmailCode(code),
+    twoFactorEmailCodeExpiresAt: new Date(Date.now() + 60_000),
+    twoFactorEmailCodePurpose: 'recovery',
+    twoFactorEmailCodeAttempts: 0,
+  };
+  const res = response();
+  await verifyAuthenticatorRecoveryCode({
+    body: { code },
+    twoFactorUser: user,
+    twoFactorPurpose: 'two_factor_login',
+  }, res, (error) => { throw error; });
+
+  const setupChallenge = jwt.verify(res.body.challengeToken, process.env.JWT_SECRET);
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.requiresTwoFactorSetup, true);
+  assert.equal(setupChallenge.purpose, 'two_factor_setup');
+  assert.deepEqual(res.body.user.twoFactorMethods, []);
+  assert.equal(update.filter.twoFactorEmailCodePurpose, 'recovery');
+  assert.deepEqual(update.changes.$set.twoFactorMethods, []);
+  assert.equal(update.changes.$set.twoFactorSetupRequired, true);
+  assert.equal(update.changes.$set.twoFactorTotpSecret, '');
+  assert.equal(update.changes.$set.twoFactorChallengePurpose, 'setup');
+  assert.equal(audit.action, 'user.two_factor_recovery_reset');
+});
+
+test('incorrect recovery email code does not reset Super Admin factors', async (t) => {
+  const originalUpdateOne = User.updateOne;
+  const previousSecret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'test-jwt-secret-for-recovery';
+  let update;
+  User.updateOne = async (filter, changes) => {
+    update = { filter, changes };
+    return { matchedCount: 1 };
+  };
+  t.after(() => {
+    User.updateOne = originalUpdateOne;
+    if (previousSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previousSecret;
+  });
+
+  const user = {
+    _id: '6123456789abcdef01234567',
+    role: 'superadmin',
+    twoFactorMethods: ['totp'],
+    twoFactorChallengeId: 'login-challenge',
+    twoFactorChallengePurpose: 'login',
+    twoFactorChallengeExpiresAt: new Date(Date.now() + 60_000),
+    twoFactorChallengeAttempts: 0,
+    twoFactorEmailCodeHash: hashEmailCode('135790'),
+    twoFactorEmailCodeExpiresAt: new Date(Date.now() + 60_000),
+    twoFactorEmailCodePurpose: 'recovery',
+    twoFactorEmailCodeAttempts: 0,
+    save: async () => {},
+  };
+  const res = response();
+  await verifyAuthenticatorRecoveryCode({
+    body: { code: '000000' },
+    twoFactorUser: user,
+    twoFactorPurpose: 'two_factor_login',
+  }, res, (error) => { throw error; });
+
+  assert.equal(res.statusCode, 401);
+  assert.equal(res.body.requiresTwoFactorSetup, undefined);
+  assert.deepEqual(user.twoFactorMethods, ['totp']);
+  assert.equal(update.changes.$inc.twoFactorChallengeAttempts, 1);
+});
+
+test('removing email clears its resend cooldown for a later re-enrollment', async (t) => {
+  const originalFindById = User.findById;
+  const previousSecret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = 'test-jwt-secret-for-email-removal';
+  const user = {
+    _id: '7123456789abcdef01234567',
+    role: 'superadmin',
+    twoFactorMethods: ['totp', 'email'],
+    twoFactorEmailCodeHash: hashEmailCode('246810'),
+    twoFactorEmailCodeExpiresAt: new Date(Date.now() + 60_000),
+    twoFactorEmailCodePurpose: 'remove',
+    twoFactorEmailCodeAttempts: 0,
+    twoFactorEmailLastSentAt: new Date(),
+    comparePassword: async (password) => password === 'current-password',
+    save: async () => {},
+  };
+  User.findById = () => ({ select: async () => user });
+  t.after(() => {
+    User.findById = originalFindById;
+    if (previousSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = previousSecret;
+  });
+
+  const res = response();
+  await removeMethod({
+    body: { method: 'email', password: 'current-password', code: '246810' },
+    user: { _id: user._id },
+  }, res, (error) => { throw error; });
+
+  assert.equal(res.statusCode, 200);
+  assert.deepEqual(user.twoFactorMethods, ['totp']);
+  assert.equal(user.twoFactorEmailLastSentAt, null);
 });

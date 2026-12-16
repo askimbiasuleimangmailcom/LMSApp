@@ -19,7 +19,7 @@ const response = () => ({
   },
 });
 
-test('administrator login requires enrollment while a student without 2FA can sign in', async (t) => {
+test('non-student login requires enrollment while a student without 2FA can sign in', async (t) => {
   const originalFindOne = User.findOne;
   const previousSecret = process.env.JWT_SECRET;
   process.env.JWT_SECRET = 'test-jwt-secret-for-auth-flow';
@@ -48,7 +48,20 @@ test('administrator login requires enrollment while a student without 2FA can si
   assert.ok(adminRes.body.challengeToken);
   assert.equal(adminRes.body.token, undefined);
 
+  user = makeUser('instructor');
+  const instructorRes = response();
+  await login(
+    { body: { email: user.email, password: 'valid-password', role: 'instructor' } },
+    instructorRes,
+    (error) => { throw error; }
+  );
+  assert.equal(instructorRes.statusCode, 200);
+  assert.equal(instructorRes.body.requiresTwoFactorSetup, true);
+  assert.ok(instructorRes.body.challengeToken);
+  assert.equal(instructorRes.body.token, undefined);
+
   user = makeUser('student');
+  user.twoFactorSetupRequired = true;
   const studentRes = response();
   await login({ body: { email: user.email, password: 'valid-password', role: 'student' } }, studentRes, (error) => { throw error; });
   assert.equal(studentRes.statusCode, 200);

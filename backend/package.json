@@ -9,6 +9,7 @@
     "test": "node --test",
     "seed": "node scripts/seed.js",
     "bootstrap:super-admin": "node scripts/bootstrapSuperAdmin.js",
+    "recover:super-admin-2fa": "node scripts/resetSuperAdminTwoFactor.js",
     "mpesa:register-c2b": "node scripts/registerMpesaCallbacks.js"
   },
   "keywords": [

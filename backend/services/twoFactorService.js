@@ -100,8 +100,22 @@ const createChallengeToken = (userId, purpose) => {
   };
 };
 
+const createEmailLoginChallengeToken = (challengeId = crypto.randomBytes(24).toString('base64url')) => {
+  if (!process.env.JWT_SECRET) throw new Error('JWT_SECRET is not configured');
+  return {
+    challengeId,
+    expiresAt: new Date(Date.now() + 5 * 60 * 1000),
+    token: jwt.sign(
+      { purpose: 'passwordless_email_login', jti: challengeId },
+      process.env.JWT_SECRET,
+      { expiresIn: '5m' }
+    ),
+  };
+};
+
 module.exports = {
   createChallengeToken,
+  createEmailLoginChallengeToken,
   createEmailCode,
   createTotpSetup,
   decryptSecret,

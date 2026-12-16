@@ -32,6 +32,18 @@ changes without using online accounts or data.
 
 Public registration cannot create staff or administrator accounts.
 
+## Student email sign-in
+
+Students can sign in either with their password or by requesting a one-time code
+sent to their account email. Configure the SMTP settings described below for
+email delivery. The code is valid for up to 10 minutes, and its sign-in
+challenge expires after 5 minutes. If a student has enabled email as a second
+factor, this email code satisfies that check; other enabled factors, such as an
+authenticator app, are still required. Instructor and administrator accounts
+continue to require their password and existing two-factor setup or verification.
+If an email code is lost or expires, request another; new codes are sent no more
+than once per minute.
+
 ## Create the first Super Admin
 
 Set these values in `backend/.env` before running the bootstrap command:
@@ -63,6 +75,58 @@ Shell. The script updates only the matching Super Admin, refuses to use an
 email already assigned to another account, and leaves two-factor settings
 unchanged. The new password must be at least 12 characters and no more than 72
 UTF-8 bytes. Remove all three temporary variables after it succeeds.
+
+### Recover the only Super Admin's authenticator
+
+The Admin console cannot reset the signed-in Super Admin's own 2FA. If the
+Super Admin still knows their password and can access the account email, sign
+in normally. On an authenticator-only challenge, choose **Send recovery code to
+account email**, enter the emailed code, then scan the new authenticator QR and
+verify its current six-digit code. This recovery clears the old 2FA methods and
+requires fresh enrollment; it does not let the account sign in without 2FA.
+Email recovery requires SMTP to be configured and the account email mailbox to
+be accessible.
+
+If SMTP is unavailable or the Super Admin cannot access the account email,
+recover the account's 2FA out-of-band using the local script. It resets factors
+only for the specified active Super Admin; it does not change the password or
+email.
+
+1. Make sure the recovery script and package command are in your local
+   checkout. If they are not present, update the checkout before continuing.
+2. Obtain the **production** `MONGO_URI` from the Render service's Environment
+   settings or the database provider. Do not use a local MongoDB URI from
+   `backend/.env`; that would reset only the local database. Never put the URI
+   directly into a command, source file, or chat.
+3. If the database restricts network access, temporarily allow your computer's
+   current IP address only. Do not allow access from all IP addresses.
+4. Open **Command Prompt** and run these commands. Enter the production URI
+   only when prompted. Command Prompt displays what you type, so do this
+   privately and do not share a screenshot. The URI is not part of the command
+   history, and the final commands clear the temporary variables.
+
+   ```cmd
+   cd /d C:\LMSApp\backend
+   set /p "MONGO_URI=Paste production MongoDB URI: "
+   set /p "SUPER_ADMIN_CURRENT_EMAIL=Your existing Super Admin email: "
+   set "RESET_SUPER_ADMIN_2FA=YES"
+   npm.cmd run recover:super-admin-2fa
+   set "MONGO_URI="
+   set "SUPER_ADMIN_CURRENT_EMAIL="
+   set "RESET_SUPER_ADMIN_2FA="
+   ```
+
+   If the script says the URI is missing or invalid, stop; do not retry with
+   the local `.env` URI. The script refuses localhost MongoDB connections.
+5. Confirm the command reports that 2FA was reset. Sign in to the production
+   app with your existing email and password, then scan the new authenticator
+   QR code and enter its current six-digit code to complete setup.
+6. Remove your computer's temporary database IP allow-list entry if you added
+   one. Do not run the recovery script again after successful enrollment.
+
+This procedure requires access to the production database. Do not run it for
+an account you do not own or administer. If you also lost the account password,
+use the separate Super Admin credential recovery procedure above first.
 
 ## Super Admin console
 
@@ -131,11 +195,15 @@ multiple or replaceable backend instances.
 
 ## Two-factor authentication
 
-Sub Admin and Super Admin accounts must enroll in at least one second factor at
-sign-in. Students and instructors can optionally enable an authenticator app
-(TOTP) or email verification in **Security**. Admins can enable both methods and
-must keep at least one active. Authenticator setup secrets are encrypted at rest;
-email codes expire after 10 minutes and have limited attempts.
+Instructor, Admin/Sub Admin, and Super Admin accounts must enroll in at least
+one second factor at sign-in. Students can optionally enable an authenticator
+app (TOTP) or email verification in **Security**. Non-student accounts can enable
+both methods and must keep at least one active. Email is offered at sign-in only
+after it has been enabled and verified for that account. The sole-Super-Admin
+authenticator recovery flow is an exception: after password verification, it
+can send an email code to reset a lost authenticator and force fresh enrollment.
+Authenticator setup secrets are encrypted at rest; email codes expire after
+10 minutes and have limited attempts.
 
 Set `TWO_FACTOR_ENCRYPTION_KEY` to a private, base64-encoded 32-byte random key
 in `backend/.env`. Generate one locally with:
@@ -150,6 +218,19 @@ requires `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`,
 and `EMAIL_FROM`. Configure these with your mail provider's SMTP settings in
 `backend/.env`; email-based setup and verification will report an error until
 SMTP is configured. Authenticator-app verification works without SMTP.
+
+Authenticator codes refresh about every 30 seconds; if a code expires, enter
+the current code from the authenticator app. The five-minute sign-in challenge
+expiry does not mean you need to scan a QR code again. The QR code is for setup
+only. If the authenticator entry itself was deleted and no other enabled
+verification method is available, a Super Admin can use **Reset 2FA** for the
+account in the Admin console. The user must then sign in and enroll a new
+authenticator. To reduce lockouts, users can also enable email verification in
+**Security** as an alternative factor. A sole Super Admin who has lost their
+authenticator can use the email recovery steps above if they still know their
+password, can access the account email, and SMTP is configured. Otherwise use
+the out-of-band recovery procedure above. Do not manually change authentication
+fields in the database.
 
 A Super Admin can use **Reset 2FA** on another account in the user list. This
 clears that account's factors and pending codes, records an audit event, and

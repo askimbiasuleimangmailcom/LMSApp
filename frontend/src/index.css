@@ -66,6 +66,15 @@ a { text-decoration: none; }
 .input, .select { height: 48px; padding: 0 14px; }
 .textarea { min-height: 140px; padding: 13px 14px; resize: vertical; }
 .input:focus, .textarea:focus, .select:focus { border-color: #718ce1; box-shadow: 0 0 0 4px #eef2ff; }
+.password-input-wrap { position: relative; }
+.password-input-wrap .input { padding-right: 72px; }
+.password-toggle {
+  position: absolute; top: 50%; right: 12px; transform: translateY(-50%); padding: 5px 6px;
+  border: 0; border-radius: 6px; background: transparent; color: #3157d5;
+  font-size: 13px; font-weight: 750; cursor: pointer;
+}
+.password-toggle:hover { background: #f2f5fb; }
+.password-toggle:focus-visible { outline: 0; box-shadow: 0 0 0 3px #dce5ff; }
 .field { display: grid; gap: 8px; }
 .field label { color: #344054; font-size: 13px; font-weight: 750; }
 .alert { border-radius: 10px; padding: 12px 14px; color: #b42318; background: #fff1f0; border: 1px solid #ffd8d5; font-size: 14px; }
