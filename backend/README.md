@@ -3,8 +3,9 @@
 ## Render backend and Vercel frontend
 
 Set `VITE_API_URL` in Vercel to the Render service URL ending in `/api`, for
-example `https://your-service.onrender.com/api`. In Render, set `CLIENT_URL` to
-the exact Vercel site origin, such as `https://your-project.vercel.app`. To allow
+example `https://lmsapp-9j0h.onrender.com/api`. Do not set it to the Vercel URL.
+In Render, set `CLIENT_URL` to the exact Vercel site origin,
+`https://lmsapp-mocha.vercel.app`. To allow
 more than one deployed frontend origin or a custom domain, put the
 comma-separated origins in `CLIENT_URLS`. Origins must include `https://` and
 must not include a path. The backend also allows local Vite origins on ports
