@@ -5,9 +5,14 @@
 Set `VITE_API_URL` in Vercel to the Render service URL ending in `/api`, for
 example `https://your-service.onrender.com/api`. In Render, set `CLIENT_URL` to
 the exact Vercel site origin, such as `https://your-project.vercel.app`. To allow
-more than one deployed frontend origin, put the comma-separated origins in
-`CLIENT_URLS`. Origins must include `https://` and must not include a path.
-Redeploy the frontend after changing Vercel environment variables.
+more than one deployed frontend origin or a custom domain, put the
+comma-separated origins in `CLIENT_URLS`. Origins must include `https://` and
+must not include a path. The backend also allows local Vite origins on ports
+5173 and 5174 for development. To use the Render API from a local frontend, add
+the local origin(s) to `CLIENT_URLS` as well; for example:
+`https://your-project.vercel.app,http://localhost:5173,http://127.0.0.1:5174`.
+Redeploy the backend after changing `CLIENT_URL` or `CLIENT_URLS`, and redeploy
+the frontend after changing Vercel environment variables.
 
 ## Local and online sign-in
 
@@ -18,10 +23,10 @@ that Vite setting too; if it is omitted, the frontend uses the local API at
 `http://localhost:5000/api`, whose accounts are separate unless its backend is
 configured to use the same database.
 
-For local browser development against Render, add `http://localhost:5173` to
-the comma-separated `CLIENT_URLS` value on Render, alongside the deployed
-frontend origin. Keep the local API and database configuration for testing
-changes without using online accounts or data.
+For local browser development against Render, add the local frontend origin to
+`CLIENT_URLS` on Render, alongside the deployed frontend origin. Keep the local
+API and database configuration for testing changes without using online
+accounts or data.
 
 ## Account roles
 

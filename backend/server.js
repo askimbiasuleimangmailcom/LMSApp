@@ -18,26 +18,33 @@ const { stopCopilotClient } = require('./controllers/aiController');
 const app = express();
 const PORT = process.env.PORT || 5000;
 const isProduction = process.env.NODE_ENV === 'production';
+const localClientOrigins = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:5174',
+  'http://127.0.0.1:5174',
+];
 const configuredClientOrigins = [
   ...(process.env.CLIENT_URL || '').split(','),
   ...(process.env.CLIENT_URLS || '').split(','),
 ].map((origin) => origin.trim()).filter(Boolean);
-const allowedClientOrigins = configuredClientOrigins.length
-  ? [...new Set(configuredClientOrigins.map((value) => {
+const allowedClientOrigins = [...new Set([
+  ...localClientOrigins,
+  ...configuredClientOrigins.map((value) => {
     const url = new URL(value);
     if (!['http:', 'https:'].includes(url.protocol) || url.pathname !== '/' || url.search || url.hash) {
       throw new Error('CLIENT_URL and CLIENT_URLS must contain only HTTP(S) origins without paths');
     }
     return url.origin;
-  }))]
-  : isProduction ? [] : ['http://localhost:5173'];
+  }),
+])];
 
 if (process.env.RENDER === 'true' || process.env.RENDER_SERVICE_ID) {
   app.set('trust proxy', 1);
 }
 
-if (isProduction && !allowedClientOrigins.length) {
-  console.warn('No CLIENT_URL or CLIENT_URLS configured; cross-origin browser requests will be blocked.');
+if (isProduction && !configuredClientOrigins.length) {
+  console.warn('No CLIENT_URL or CLIENT_URLS configured; only local development origins are allowed.');
 }
 
 connectDB();
