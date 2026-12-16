@@ -41,8 +41,11 @@ const loadTwoFactorContext = async (req, res, next) => {
     req.twoFactorToken = token;
     next();
   } catch (error) {
-    if (error.name === 'JsonWebTokenError' || error.name === 'TokenExpiredError') {
-      return res.status(401).json({ message: 'Invalid or expired two-factor challenge' });
+    if (error.name === 'TokenExpiredError') {
+      return res.status(401).json({ message: 'This two-factor challenge expired. Start a new sign-in.' });
+    }
+    if (error.name === 'JsonWebTokenError') {
+      return res.status(401).json({ message: 'This two-factor challenge token is invalid. Start a new sign-in.' });
     }
     next(error);
   }

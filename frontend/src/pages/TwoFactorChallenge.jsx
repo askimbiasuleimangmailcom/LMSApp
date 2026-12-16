@@ -38,9 +38,13 @@ function TwoFactorChallenge() {
   const explainChallengeError = (requestError) => {
     const message = requestError.response?.data?.message || ''
     const status = requestError.response?.status
+    const invalidChallenge = status === 401 && /challenge token is invalid/i.test(message)
     const challengeExpired = status === 401 &&
       /challenge|token|too many verification attempts/i.test(message)
     setRestartSignIn(challengeExpired)
+    if (invalidChallenge) {
+      return 'The sign-in challenge was rejected. Start a new sign-in. If this happens immediately again, contact the deployment operator to check the backend authentication configuration.'
+    }
     if (challengeExpired) {
       return 'This sign-in session expired. Start a new sign-in to get a fresh verification request.'
     }
