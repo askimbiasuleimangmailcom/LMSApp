@@ -58,7 +58,8 @@ const toHex = (channels) => `#${channels
   .map((channel) => channel.toString(16).padStart(2, '0'))
   .join('')}`
 
-const applyBrandColor = (color) => {
+const applyBrandingColors = ({ primaryColor, backgroundColor, textColor }) => {
+  const color = primaryColor
   const channels = colorChannels(color) || colorChannels(DEFAULT_BRAND_COLOR)
   const [red, green, blue] = channels
   const luminance = relativeLuminance(channels)
@@ -77,6 +78,11 @@ const applyBrandColor = (color) => {
   root.style.setProperty('--brand-text-light', toHex(lightText))
   root.style.setProperty('--brand-text-dark', toHex(darkText))
   root.style.setProperty('--focus-ring', `0 0 0 4px rgba(${red}, ${green}, ${blue}, .18)`)
+  const backgroundChannels = colorChannels(backgroundColor)
+  if (backgroundChannels) root.style.setProperty('--page-background', toHex(backgroundChannels))
+  else root.style.removeProperty('--page-background')
+  if (colorChannels(textColor)) root.style.setProperty('--ink', textColor)
+  else root.style.removeProperty('--ink')
 }
 
 export function AppearanceProvider({ children }) {
@@ -85,6 +91,10 @@ export function AppearanceProvider({ children }) {
   const [branding, setBranding] = useState({
     primaryColor: DEFAULT_BRAND_COLOR,
     accountColor: '',
+    backgroundColor: '',
+    accountBackgroundColor: '',
+    textColor: '',
+    accountTextColor: '',
     logoUrl: '',
   })
   const [brandingError, setBrandingError] = useState('')
@@ -95,6 +105,10 @@ export function AppearanceProvider({ children }) {
     setBranding({
       primaryColor: data.primaryColor || DEFAULT_BRAND_COLOR,
       accountColor: data.accountColor || '',
+      backgroundColor: data.backgroundColor || '',
+      accountBackgroundColor: data.accountBackgroundColor || '',
+      textColor: data.textColor || '',
+      accountTextColor: data.accountTextColor || '',
       logoUrl: data.logoUrl || '',
     })
     setBrandingError('')
@@ -110,6 +124,10 @@ export function AppearanceProvider({ children }) {
         setBranding({
           primaryColor: data.primaryColor || DEFAULT_BRAND_COLOR,
           accountColor: data.accountColor || '',
+          backgroundColor: data.backgroundColor || '',
+          accountBackgroundColor: data.accountBackgroundColor || '',
+          textColor: data.textColor || '',
+          accountTextColor: data.accountTextColor || '',
           logoUrl: data.logoUrl || '',
         })
         setBrandingError('')
@@ -128,9 +146,10 @@ export function AppearanceProvider({ children }) {
     localStorage.setItem('lms_theme', theme)
   }, [theme])
 
+  const { primaryColor, backgroundColor, textColor } = branding
   useEffect(() => {
-    applyBrandColor(branding.primaryColor)
-  }, [branding.primaryColor])
+    applyBrandingColors({ primaryColor, backgroundColor, textColor })
+  }, [primaryColor, backgroundColor, textColor])
 
   const toggleTheme = () => setTheme((current) => current === 'dark' ? 'light' : 'dark')
 

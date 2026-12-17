@@ -15,6 +15,16 @@ const brandingSettingsSchema = new mongoose.Schema(
       default: '#3558c9',
       match: /^#[0-9a-fA-F]{6}$/,
     },
+    backgroundColor: {
+      type: String,
+      default: '',
+      match: /^$|^#[0-9a-fA-F]{6}$/,
+    },
+    textColor: {
+      type: String,
+      default: '',
+      match: /^$|^#[0-9a-fA-F]{6}$/,
+    },
     logoUrl: {
       type: String,
       default: '',

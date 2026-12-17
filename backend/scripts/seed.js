@@ -4,16 +4,15 @@ const mongoose = require('mongoose');
 const User = require('../models/User');
 const Course = require('../models/Course');
 
-const instructors = [
-  { name: 'Dr. Maya Chen', email: 'maya.chen@lms.example', password: 'Instructor123!', role: 'instructor', profile: { firstName: 'Maya', lastName: 'Chen', phoneNumber: '+99999999999', designation: 'Instructor' } },
-  { name: 'Marcus Johnson', email: 'marcus.johnson@lms.example', password: 'Instructor123!', role: 'instructor', profile: { firstName: 'Marcus', lastName: 'Johnson', phoneNumber: '+99999999999', designation: 'Instructor' } },
-  { name: 'Sophia Ramirez', email: 'sophia.ramirez@lms.example', password: 'Instructor123!', role: 'instructor', profile: { firstName: 'Sophia', lastName: 'Ramirez', phoneNumber: '+99999999999', designation: 'Instructor' } },
-  { name: 'Daniel Okafor', email: 'daniel.okafor@lms.example', password: 'Instructor123!', role: 'instructor', profile: { firstName: 'Daniel', lastName: 'Okafor', phoneNumber: '+99999999999', designation: 'Instructor' } },
-];
+const legacyInstructorEmails = new Set([
+  'maya.chen@lms.example',
+  'marcus.johnson@lms.example',
+  'sophia.ramirez@lms.example',
+  'daniel.okafor@lms.example',
+]);
 
 const courses = [
   {
-    instructorEmail: 'maya.chen@lms.example',
     title: 'The Complete UX Design Process',
     chapterTitles: ['Discover and Frame', 'Understand and Structure', 'Design and Prototype', 'Validate and Communicate'],
     description: 'Master the complete user experience design workflow—from research and strategy through prototyping, usability testing, and a polished handoff. This project-based course teaches you how to frame the right problem, uncover user needs, make evidence-led decisions, and communicate designs clearly. You will finish with a reusable design case study and an end-to-end portfolio project.',
@@ -30,7 +29,6 @@ const courses = [
     ],
   },
   {
-    instructorEmail: 'marcus.johnson@lms.example',
     title: 'Modern JavaScript: From Fundamentals to APIs',
     chapterTitles: ['JavaScript Foundations', 'Working with the Web', 'Asynchronous Applications', 'Architecture and Quality'],
     description: 'Become a confident JavaScript developer by learning how the language works in real browser and Node.js applications. This course covers variables and types, functions, collections, asynchronous programming, DOM fundamentals, API design, modules, debugging, testing, and modern best practices. Every concept is reinforced with practical mini-projects and production-minded examples.',
@@ -47,7 +45,6 @@ const courses = [
     ],
   },
   {
-    instructorEmail: 'sophia.ramirez@lms.example',
     title: 'Digital Marketing Strategy and Growth',
     chapterTitles: ['Strategy and Audience', 'Build and Reach', 'Convert and Retain', 'Measure and Grow'],
     description: 'Build a measurable digital marketing strategy that connects customer needs, brand positioning, content, paid acquisition, analytics, and experimentation. Learn to define an ideal customer, audit channels, plan campaigns, create useful content, interpret conversion data, and allocate budget to opportunities with the strongest evidence.',
@@ -64,7 +61,6 @@ const courses = [
     ],
   },
   {
-    instructorEmail: 'daniel.okafor@lms.example',
     title: 'Data Analytics with Python',
     chapterTitles: ['Analytical Foundations', 'Clean and Explore', 'Measure and Visualize', 'Integrate and Communicate'],
     description: 'Learn to collect, clean, explore, visualize, and communicate data using Python. This applied course uses realistic business datasets to teach pandas, exploratory analysis, statistical reasoning, SQL integration, visualization, and reproducible reporting. You will complete an analytics project that answers a real operational question and presents evidence responsibly.',
@@ -82,26 +78,10 @@ const courses = [
   },
 ];
 
-async function seed() {
-  if (!process.env.MONGO_URI) throw new Error('MONGO_URI is not configured');
-
-  await mongoose.connect(process.env.MONGO_URI);
-  console.log(`Seeding MongoDB: ${mongoose.connection.host}`);
-
-  const instructorMap = new Map();
-  for (const instructor of instructors) {
-    let user = await User.findOne({ email: instructor.email });
-    if (!user) {
-      user = await User.create(instructor);
-    } else {
-      user.name = instructor.name;
-      await user.save();
-    }
-    instructorMap.set(instructor.email, user._id);
-  }
-
+async function seedCourses(superAdmin) {
   let inserted = 0;
-  let updated = 0;
+  let reassigned = 0;
+  let unchanged = 0;
   for (const course of courses) {
     const lessons = course.lessons.map(([title, videoUrl, content, duration], index) => ({
       title,
@@ -127,27 +107,60 @@ async function seed() {
       title: course.title,
       description: course.description,
       thumbnail: course.thumbnail,
-      instructor: instructorMap.get(course.instructorEmail),
+      instructor: superAdmin._id,
       lessons,
     };
 
-    const existing = await Course.findOne({ title: course.title });
+    const existing = await Course.findOne({ title: course.title })
+      .populate('instructor', 'email');
     if (existing) {
-      existing.set(values);
-      await existing.save();
-      updated += 1;
+      const ownerEmail = existing.instructor?.email?.toLowerCase();
+      if (!existing.instructor || legacyInstructorEmails.has(ownerEmail)) {
+        existing.instructor = superAdmin._id;
+        await existing.save();
+        reassigned += 1;
+      } else {
+        unchanged += 1;
+      }
     } else {
       await Course.create(values);
       inserted += 1;
     }
   }
 
-  console.log(`Seed complete: ${inserted} courses inserted, ${updated} courses updated.`);
-  await mongoose.disconnect();
+  return { inserted, reassigned, unchanged };
 }
 
-seed().catch(async (error) => {
-  console.error(`Seed failed: ${error.message}`);
-  await mongoose.disconnect();
-  process.exit(1);
-});
+async function seed() {
+  if (!process.env.MONGO_URI) throw new Error('MONGO_URI is not configured');
+
+  try {
+    await mongoose.connect(process.env.MONGO_URI);
+    console.log(`Seeding MongoDB: ${mongoose.connection.host}`);
+    const superAdmin = await User.findOne({
+      role: 'superadmin',
+      isActive: { $ne: false },
+    }).sort({ createdAt: 1 });
+    if (!superAdmin) {
+      throw new Error('Create and activate a Super Admin account before seeding sample courses');
+    }
+
+    const result = await seedCourses(superAdmin);
+    console.log(
+      `Seed complete: ${result.inserted} courses inserted, ` +
+      `${result.reassigned} legacy sample courses assigned to the Super Admin, ` +
+      `${result.unchanged} existing courses left unchanged.`
+    );
+  } finally {
+    if (mongoose.connection.readyState !== 0) await mongoose.disconnect();
+  }
+}
+
+if (require.main === module) {
+  seed().catch((error) => {
+    console.error(`Seed failed: ${error.message}`);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { seed, seedCourses };

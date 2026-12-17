@@ -8,11 +8,15 @@ const errorMessage = (error, fallback) => error.response?.data?.message || fallb
 function BrandingSettingsPanel() {
   const { branding, brandingError, refreshBranding } = useAppearance()
   const [globalColor, setGlobalColor] = useState('#3558c9')
+  const [globalBackgroundColor, setGlobalBackgroundColor] = useState('')
+  const [globalTextColor, setGlobalTextColor] = useState('')
   const [logoUrl, setLogoUrl] = useState('')
   const [accounts, setAccounts] = useState([])
   const [search, setSearch] = useState('')
   const [selectedAccount, setSelectedAccount] = useState('')
   const [accountColor, setAccountColor] = useState('')
+  const [accountBackgroundColor, setAccountBackgroundColor] = useState('')
+  const [accountTextColor, setAccountTextColor] = useState('')
   const [logoFile, setLogoFile] = useState(null)
   const logoInput = useRef(null)
   const [loading, setLoading] = useState(true)
@@ -31,6 +35,8 @@ function BrandingSettingsPanel() {
       .then(([brandingResponse, usersResponse]) => {
         if (!active) return
         setGlobalColor(brandingResponse.data.primaryColor || '#3558c9')
+        setGlobalBackgroundColor(brandingResponse.data.backgroundColor || '')
+        setGlobalTextColor(brandingResponse.data.textColor || '')
         setLogoUrl(brandingResponse.data.logoUrl || '')
         setAccounts(usersResponse.data.users)
         setError('')
@@ -52,6 +58,8 @@ function BrandingSettingsPanel() {
       .then(({ data }) => {
         if (active) {
           setAccountColor(data.brandColor || '')
+          setAccountBackgroundColor(data.backgroundColor || '')
+          setAccountTextColor(data.textColor || '')
           setError('')
         }
       })
@@ -74,24 +82,30 @@ function BrandingSettingsPanel() {
     }
   }
 
-  const saveGlobalColor = async (event) => {
+  const saveGlobalAppearance = async (event) => {
     event.preventDefault()
     setSavingColor(true)
     setError('')
     setNotice('')
     try {
-      const { data } = await api.patch('/branding', { primaryColor: globalColor })
+      const { data } = await api.patch('/branding', {
+        primaryColor: globalColor,
+        backgroundColor: globalBackgroundColor || null,
+        textColor: globalTextColor || null,
+      })
       setGlobalColor(data.primaryColor)
+      setGlobalBackgroundColor(data.backgroundColor || '')
+      setGlobalTextColor(data.textColor || '')
       await refreshBranding()
-      setNotice('Application color updated.')
+      setNotice('Application colors updated.')
     } catch (requestError) {
-      setError(errorMessage(requestError, 'Unable to update the application color'))
+      setError(errorMessage(requestError, 'Unable to update application colors'))
     } finally {
       setSavingColor(false)
     }
   }
 
-  const saveAccountColor = async (event) => {
+  const saveAccountAppearance = async (event) => {
     event.preventDefault()
     if (!selectedAccount) return
     setSavingAccount(true)
@@ -100,12 +114,20 @@ function BrandingSettingsPanel() {
     try {
       const { data } = await api.patch(`/branding/accounts/${selectedAccount}`, {
         brandColor: accountColor || null,
+        backgroundColor: accountBackgroundColor || null,
+        textColor: accountTextColor || null,
       })
       setAccountColor(data.brandColor || '')
+      setAccountBackgroundColor(data.backgroundColor || '')
+      setAccountTextColor(data.textColor || '')
       await refreshBranding()
-      setNotice(data.brandColor ? 'Account color updated.' : 'Account now follows the application color.')
+      setNotice(
+        data.brandColor || data.backgroundColor || data.textColor
+          ? 'Account appearance updated.'
+          : 'Account now follows the application appearance.',
+      )
     } catch (requestError) {
-      setError(errorMessage(requestError, 'Unable to update the account color'))
+      setError(errorMessage(requestError, 'Unable to update the account appearance'))
     } finally {
       setSavingAccount(false)
     }
@@ -160,11 +182,11 @@ function BrandingSettingsPanel() {
       {notice && <p className="branding-notice" role="status">{notice}</p>}
       {brandingError && <p className="admin-permission-note" role="status">{brandingError}</p>}
 
-      <form className="card branding-settings-card" onSubmit={saveGlobalColor}>
+      <form className="card branding-settings-card" onSubmit={saveGlobalAppearance}>
         <div className="users-panel-heading">
           <div>
-            <h2>Application-wide color</h2>
-            <p>This color is used by every account unless an account has its own override.</p>
+            <h2>Application-wide appearance</h2>
+            <p>These colors apply to every account unless an account has its own appearance overrides.</p>
           </div>
         </div>
         <label className="branding-color-field">
@@ -177,9 +199,44 @@ function BrandingSettingsPanel() {
           />
           <code>{globalColor}</code>
         </label>
-        <button className="btn btn-primary" type="submit" disabled={savingColor}>
-          {savingColor ? 'Saving...' : 'Save application color'}
-        </button>
+        <label className="branding-color-field">
+          <span>Application background color</span>
+          <input
+            type="color"
+            aria-label="Application background color"
+            value={globalBackgroundColor || '#f6f8fc'}
+            onChange={(event) => setGlobalBackgroundColor(event.target.value)}
+          />
+          <code>{globalBackgroundColor || 'Using theme default'}</code>
+        </label>
+        <label className="branding-color-field">
+          <span>Application text color</span>
+          <input
+            type="color"
+            aria-label="Application text color"
+            value={globalTextColor || '#172033'}
+            onChange={(event) => setGlobalTextColor(event.target.value)}
+          />
+          <code>{globalTextColor || 'Using theme default'}</code>
+        </label>
+        <div className="branding-actions">
+          <button className="btn btn-primary" type="submit" disabled={savingColor}>
+            {savingColor ? 'Saving...' : 'Save application appearance'}
+          </button>
+          {(globalBackgroundColor || globalTextColor) && (
+            <button
+              className="btn btn-secondary"
+              type="button"
+              disabled={savingColor}
+              onClick={() => {
+                setGlobalBackgroundColor('')
+                setGlobalTextColor('')
+              }}
+            >
+              Use theme defaults
+            </button>
+          )}
+        </div>
       </form>
 
       <form className="card branding-settings-card" onSubmit={uploadLogo}>
@@ -218,11 +275,11 @@ function BrandingSettingsPanel() {
         </div>
       </form>
 
-      <form className="card branding-settings-card" onSubmit={saveAccountColor}>
+      <form className="card branding-settings-card" onSubmit={saveAccountAppearance}>
         <div className="users-panel-heading">
           <div>
-            <h2>Individual account color</h2>
-            <p>Choose an account to apply a color just for that person, or clear the override to follow the application color.</p>
+            <h2>Individual account appearance</h2>
+            <p>Choose an account to apply colors just for that person, or clear overrides to follow the application appearance.</p>
           </div>
         </div>
         <div className="branding-account-search">
@@ -245,6 +302,8 @@ function BrandingSettingsPanel() {
             value={selectedAccount}
             onChange={(event) => {
               setAccountColor('')
+              setAccountBackgroundColor('')
+              setAccountTextColor('')
               setSelectedAccount(event.target.value)
             }}
           >
@@ -267,24 +326,50 @@ function BrandingSettingsPanel() {
           />
           <code>{accountColor || 'Using application color'}</code>
         </label>
+        <label className="branding-color-field">
+          <span>Account background color</span>
+          <input
+            type="color"
+            aria-label="Individual account background color"
+            value={accountBackgroundColor || globalBackgroundColor || '#f6f8fc'}
+            disabled={!selectedAccount}
+            onChange={(event) => setAccountBackgroundColor(event.target.value)}
+          />
+          <code>{accountBackgroundColor || 'Using application appearance'}</code>
+        </label>
+        <label className="branding-color-field">
+          <span>Account text color</span>
+          <input
+            type="color"
+            aria-label="Individual account text color"
+            value={accountTextColor || globalTextColor || '#172033'}
+            disabled={!selectedAccount}
+            onChange={(event) => setAccountTextColor(event.target.value)}
+          />
+          <code>{accountTextColor || 'Using application appearance'}</code>
+        </label>
         <div className="branding-actions">
           <button className="btn btn-primary" type="submit" disabled={!selectedAccount || savingAccount}>
-            {savingAccount ? 'Saving...' : accountColor ? 'Save account color' : 'Use application color'}
+            {savingAccount ? 'Saving...' : accountColor || accountBackgroundColor || accountTextColor ? 'Save account appearance' : 'Use application appearance'}
           </button>
-          {accountColor && (
+          {(accountColor || accountBackgroundColor || accountTextColor) && (
             <button
               className="btn btn-secondary"
               type="button"
               disabled={!selectedAccount || savingAccount}
-              onClick={() => setAccountColor('')}
+              onClick={() => {
+                setAccountColor('')
+                setAccountBackgroundColor('')
+                setAccountTextColor('')
+              }}
             >
-              Clear override
+              Clear account overrides
             </button>
           )}
         </div>
       </form>
       <span className="sr-only" aria-live="polite">
-        Current account color: {branding.accountColor || 'application-wide color'}
+        Current account appearance: {branding.accountColor || branding.accountBackgroundColor || branding.accountTextColor ? 'custom overrides' : 'application-wide settings'}
       </span>
     </section>
   )

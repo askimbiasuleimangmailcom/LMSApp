@@ -2,18 +2,28 @@ const User = require('../models/User');
 const BrandingSettings = require('../models/BrandingSettings');
 const { removeBrandLogo, storeBrandLogo } = require('../services/brandingAssetService');
 
-const DEFAULT_BRANDING = { primaryColor: '#3558c9', logoUrl: '' };
+const DEFAULT_BRANDING = {
+  primaryColor: '#3558c9',
+  backgroundColor: '',
+  textColor: '',
+  logoUrl: '',
+};
 const isValidId = (id) => /^[0-9a-fA-F]{24}$/.test(id);
 const normalizeColor = (value) => (
   typeof value === 'string' && /^#[0-9a-fA-F]{6}$/.test(value)
     ? value.toLowerCase()
     : null
 );
+const normalizeOptionalColor = (value) => (
+  value === null || value === '' ? '' : normalizeColor(value)
+);
 
 const getSettings = async () => {
   const settings = await BrandingSettings.findOne({ key: 'global' }).lean();
   return {
     primaryColor: settings?.primaryColor || DEFAULT_BRANDING.primaryColor,
+    backgroundColor: settings?.backgroundColor || '',
+    textColor: settings?.textColor || '',
     logoUrl: settings?.logoUrl || '',
   };
 };
@@ -33,6 +43,10 @@ const getCurrentBranding = async (req, res, next) => {
       ...global,
       accountColor: req.user.brandColor || '',
       primaryColor: req.user.brandColor || global.primaryColor,
+      accountBackgroundColor: req.user.brandBackgroundColor || '',
+      accountTextColor: req.user.brandTextColor || '',
+      backgroundColor: req.user.brandBackgroundColor || global.backgroundColor,
+      textColor: req.user.brandTextColor || global.textColor,
     });
   } catch (error) {
     next(error);
@@ -41,18 +55,34 @@ const getCurrentBranding = async (req, res, next) => {
 
 const updateGlobalColor = async (req, res, next) => {
   try {
-    const primaryColor = normalizeColor(req.body?.primaryColor);
-    if (!primaryColor) {
-      return res.status(400).json({ message: 'Primary color must be a six-digit hex color' });
+    const body = req.body || {};
+    const updates = {};
+    if (Object.hasOwn(body, 'primaryColor')) {
+      updates.primaryColor = normalizeColor(body.primaryColor);
+      if (!updates.primaryColor) {
+        return res.status(400).json({ message: 'Primary color must be a six-digit hex color' });
+      }
+    }
+    for (const [field, label] of [['backgroundColor', 'Background'], ['textColor', 'Text']]) {
+      if (!Object.hasOwn(body, field)) continue;
+      updates[field] = normalizeOptionalColor(body[field]);
+      if (updates[field] === null) {
+        return res.status(400).json({ message: `${label} color must be a six-digit hex color or empty` });
+      }
+    }
+    if (!Object.keys(updates).length) {
+      return res.status(400).json({ message: 'At least one application color must be provided' });
     }
 
     const settings = await BrandingSettings.findOneAndUpdate(
       { key: 'global' },
-      { $set: { primaryColor } },
+      { $set: updates },
       { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
     );
     res.status(200).json({
       primaryColor: settings.primaryColor,
+      backgroundColor: settings.backgroundColor || '',
+      textColor: settings.textColor || '',
       logoUrl: settings.logoUrl || '',
     });
   } catch (error) {
@@ -65,11 +95,14 @@ const getAccountBranding = async (req, res, next) => {
     if (!isValidId(req.params.userId)) {
       return res.status(400).json({ message: 'Invalid account ID' });
     }
-    const user = await User.findById(req.params.userId).select('name email role brandColor');
+    const user = await User.findById(req.params.userId)
+      .select('name email role brandColor brandBackgroundColor brandTextColor');
     if (!user) return res.status(404).json({ message: 'Account not found' });
     res.status(200).json({
       user: { _id: user._id, name: user.name, email: user.email, role: user.role },
       brandColor: user.brandColor || '',
+      backgroundColor: user.brandBackgroundColor || '',
+      textColor: user.brandTextColor || '',
     });
   } catch (error) {
     next(error);
@@ -81,20 +114,33 @@ const updateAccountBranding = async (req, res, next) => {
     if (!isValidId(req.params.userId)) {
       return res.status(400).json({ message: 'Invalid account ID' });
     }
-    const { brandColor } = req.body || {};
-    if (brandColor !== null && brandColor !== '' && !normalizeColor(brandColor)) {
-      return res.status(400).json({ message: 'Account color must be a six-digit hex color or empty' });
+    const body = req.body || {};
+    const fields = [
+      ['brandColor', 'brandColor', 'Account primary color'],
+      ['backgroundColor', 'brandBackgroundColor', 'Account background color'],
+      ['textColor', 'brandTextColor', 'Account text color'],
+    ];
+    const updates = {};
+    for (const [inputField, modelField, label] of fields) {
+      if (!Object.hasOwn(body, inputField)) continue;
+      updates[modelField] = normalizeOptionalColor(body[inputField]);
+      if (updates[modelField] === null) {
+        return res.status(400).json({ message: `${label} must be a six-digit hex color or empty` });
+      }
+    }
+    if (!Object.keys(updates).length) {
+      return res.status(400).json({ message: 'At least one account color must be provided' });
     }
 
     const user = await User.findById(req.params.userId);
     if (!user) return res.status(404).json({ message: 'Account not found' });
-    user.brandColor = brandColor === null || brandColor === ''
-      ? ''
-      : normalizeColor(brandColor);
+    Object.assign(user, updates);
     await user.save();
     res.status(200).json({
       user: { _id: user._id, name: user.name, email: user.email, role: user.role },
       brandColor: user.brandColor,
+      backgroundColor: user.brandBackgroundColor,
+      textColor: user.brandTextColor,
     });
   } catch (error) {
     next(error);

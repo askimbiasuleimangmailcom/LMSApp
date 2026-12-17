@@ -47,9 +47,11 @@ function AdminActionFeedback({ error, notice, onDismiss }) {
 function AdminDashboard() {
   const { user: currentUser, can } = useAuth()
   const isSuperAdmin = currentUser?.role === 'superadmin'
-  const [activeTab, setActiveTab] = useState(() => (
-    isSuperAdmin || can('admin.metrics.read') ? 'overview' : 'users'
-  ))
+  const [selectedTab, setSelectedTab] = useState('')
+  const activeTab = selectedTab || (isSuperAdmin || can('admin.metrics.read') ? 'overview' : 'users')
+  const pageTitle = isSuperAdmin && activeTab === 'overview'
+    ? 'Super Admin console dashboard'
+    : `${isSuperAdmin ? 'Super Admin' : 'Sub Admin'} console`
   const [metrics, setMetrics] = useState(null)
   const [metricsLoading, setMetricsLoading] = useState(true)
   const [metricsError, setMetricsError] = useState('')
@@ -95,7 +97,7 @@ function AdminDashboard() {
           <div className="page-header">
             <div>
               <p className="eyebrow">{isSuperAdmin ? 'Platform control' : 'Administration'}</p>
-              <h1 className="page-title">{isSuperAdmin ? 'Super Admin' : 'Sub Admin'} console</h1>
+              <h1 className="page-title">{pageTitle}</h1>
               <p className="page-subtitle">
                 {isSuperAdmin
                   ? 'Manage accounts, courses, enrollments, and platform activity.'
@@ -112,7 +114,7 @@ function AdminDashboard() {
                 key={id}
                 type="button"
                 aria-current={activeTab === id ? 'page' : undefined}
-                onClick={() => setActiveTab(id)}
+                onClick={() => setSelectedTab(id)}
               >
                 {label}
               </button>

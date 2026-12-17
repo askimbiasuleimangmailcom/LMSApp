@@ -143,6 +143,7 @@ The console provides:
 - Course search, editing, publishing/archiving, and permanent deletion.
 - Enrollment creation, search, progress review, and removal.
 - Searchable audit history for administrator changes.
+- Application-wide and per-account primary, background, and text colors, plus the application logo.
 
 Suspended users cannot sign in or use existing sessions. Reactivating an account restores access.
 
@@ -152,6 +153,33 @@ Permanent deletion is guarded:
 - An instructor account with owned courses cannot be deleted until those courses are reassigned or removed.
 - Deleting a course removes its enrollments, progress, workspace records, and uploaded workspace files. Archiving hides it from the public catalog, prevents new enrollments, and temporarily disables existing learner access. Republishing restores access for eligible paid enrollments; subscription expiry still applies.
 - The last active Super Admin is protected from role removal, suspension, or deletion.
+
+## Application appearance and sample courses
+
+Only a Super Admin can change the application-wide appearance or set individual
+account color overrides. Clearing an account override makes it inherit the
+application appearance. Logo uploads and appearance settings are saved in the
+Render backend database; Vercel serves the frontend and does not store or seed
+course records.
+
+The four sample course definitions are versioned in `backend/scripts/seed.js`.
+To add them to the deployed Render database, deploy the code first, then open
+the backend service's **Shell** in Render and run this command from the backend
+service directory:
+
+```sh
+npm run seed
+```
+
+Run this manually once after deploying the seed script; it is deliberately not
+part of the deployment or startup command. It adds missing sample courses
+under the earliest active Super Admin account. It only reassigns matching
+legacy sample courses still owned by the old demo instructors (or with no
+owner); it does not overwrite existing course details or change courses owned
+by other accounts. It does not create demo users or passwords. Ensure an active
+Super Admin account already exists before running it. The script reports its
+insertions, legacy reassignments, and unchanged courses, and can be safely
+rerun if necessary.
 
 ## Account profiles
 
