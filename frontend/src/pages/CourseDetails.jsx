@@ -9,7 +9,7 @@ import UserAvatar from '../components/UserAvatar.jsx'
 function CourseDetails() {
   const { id } = useParams()
   const navigate = useNavigate()
-  const { isAuthenticated, user } = useAuth()
+  const { isAuthenticated, user, can } = useAuth()
   const [course, setCourse] = useState(null)
   const [loading, setLoading] = useState(true)
   const [message, setMessage] = useState('')
@@ -276,10 +276,14 @@ function CourseDetails() {
                 <p className="muted">Course enrollment and payment are available to student accounts.</p>
               ) : courseAccess.hasAccess ? (
                 <Link className="btn btn-primary" to={`/learning/${id}`}>Continue learning</Link>
-              ) : course.accessType === 'free' ? (
+              ) : course.accessType === 'free' && can('enrollments.create') ? (
                 <button className="btn btn-primary" type="button" disabled={submittingPayment} onClick={enroll}>
                   {submittingPayment ? 'Enrolling...' : 'Enroll for free'}
                 </button>
+              ) : course.accessType === 'free' ? (
+                <p className="muted">Free course enrollment is disabled for your account.</p>
+              ) : !can('payments.create') ? (
+                <p className="muted">Course payments are disabled for your account.</p>
               ) : (
                 <>
                   <label className="field">

@@ -152,6 +152,7 @@ const applyRoleChange = async (actor, target, role) => {
   if (previousRole === role) return serializeUser(target);
 
   target.role = role;
+  target.permissionOverrides = [];
   await target.save();
   await recordAudit(
     actor,

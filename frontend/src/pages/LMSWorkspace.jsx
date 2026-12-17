@@ -11,6 +11,13 @@ const sections = {
   grades: { label: 'Grades', endpoint: '/learning-tools/grades', key: 'grades' },
   resources: { label: 'Resources', endpoint: '/learning-tools/resources', key: 'resources' },
 }
+const sectionPermissions = {
+  assignments: 'learning.assignments.read',
+  discussions: 'learning.discussions.read',
+  schedule: 'learning.schedule.read',
+  grades: 'learning.grades.read',
+  resources: 'learning.resources.read',
+}
 
 const formatDate = (value) => value
   ? new Date(value).toLocaleString()
@@ -25,7 +32,7 @@ const toDateTimeInput = (value) => {
 
 function LMSWorkspace() {
   const { section } = useParams()
-  const { user } = useAuth()
+  const { user, can } = useAuth()
   const currentSection = sections[section]
   const [courses, setCourses] = useState([])
   const [courseId, setCourseId] = useState('')
@@ -75,6 +82,7 @@ function LMSWorkspace() {
     if (!currentSection || !courseId) {
       return undefined
     }
+    if (!can(sectionPermissions[section])) return undefined
     let active = true
     Promise.resolve()
       .then(() => {
@@ -93,7 +101,7 @@ function LMSWorkspace() {
         if (active) setLoadingItems(false)
       })
     return () => { active = false }
-  }, [courseId, currentSection])
+  }, [courseId, currentSection, section, can])
 
   const refreshItems = async () => {
     if (!currentSection || !courseId) return
@@ -266,6 +274,7 @@ function LMSWorkspace() {
   const isInstructor = user?.role === 'instructor'
   const isAdmin = ['admin', 'superadmin'].includes(user?.role)
   const canManage = isInstructor || isAdmin
+  const hasSectionPermission = can(sectionPermissions[section])
   const selectedCourse = courses.find((course) => course._id === courseId)
 
   return (
@@ -310,13 +319,14 @@ function LMSWorkspace() {
               </p>
             )}
             {error && <p className="alert" role="alert">{error}</p>}
+            {!hasSectionPermission && <p className="alert" role="alert">This workspace section is disabled for your account.</p>}
             {notice && <p className="admin-notice" role="status">{notice}</p>}
-            {selectedCourse && loadingItems && <p className="muted" role="status">Loading {currentSection.label.toLowerCase()}...</p>}
-            {selectedCourse && !loadingItems && (
+            {hasSectionPermission && selectedCourse && loadingItems && <p className="muted" role="status">Loading {currentSection.label.toLowerCase()}...</p>}
+            {hasSectionPermission && selectedCourse && !loadingItems && (
               <>
                 {section === 'assignments' && (
                   <>
-                    {canManage && (
+                    {canManage && can('learning.assignments.create') && (
                       <form className="lms-form" onSubmit={createAssignment}>
                         <h2>Create assignment</h2>
                         <label className="field"><span>Title</span><input className="input" name="title" maxLength="150" required /></label>
@@ -332,15 +342,15 @@ function LMSWorkspace() {
                           <h2>{assignment.title}</h2>
                           <p>{assignment.instructions}</p>
                           <p className="muted">Due {formatDate(assignment.dueAt)} · {assignment.maxPoints} points</p>
-                          {canManage && (
+                          {canManage && (can('learning.assignments.update') || can('learning.assignments.delete')) && (
                             <div className="lms-action-row">
-                              <button className="btn btn-secondary" type="button" onClick={() => setEditingAssignmentId(editingAssignmentId === assignment._id ? '' : assignment._id)}>
+                              {can('learning.assignments.update') && <button className="btn btn-secondary" type="button" onClick={() => setEditingAssignmentId(editingAssignmentId === assignment._id ? '' : assignment._id)}>
                                 {editingAssignmentId === assignment._id ? 'Cancel edit' : 'Edit assignment'}
-                              </button>
-                              <button className="btn btn-danger" type="button" onClick={() => deleteItem('/learning-tools/assignments', assignment._id, 'Assignment')}>Delete assignment</button>
+                              </button>}
+                              {can('learning.assignments.delete') && <button className="btn btn-danger" type="button" onClick={() => deleteItem('/learning-tools/assignments', assignment._id, 'Assignment')}>Delete assignment</button>}
                             </div>
                           )}
-                          {canManage && editingAssignmentId === assignment._id && (
+                          {canManage && can('learning.assignments.update') && editingAssignmentId === assignment._id && (
                             <form className="lms-form" onSubmit={(event) => updateAssignment(event, assignment._id)}>
                               <h3>Edit assignment</h3>
                               <label className="field"><span>Title</span><input className="input" name="title" maxLength="150" defaultValue={assignment.title} required /></label>
@@ -350,11 +360,11 @@ function LMSWorkspace() {
                               <button className="btn btn-primary" type="submit">Save assignment</button>
                             </form>
                           )}
-                          {isStudent && (
+                          {isStudent && can('learning.assignments.submit') && (
                             <form className="lms-form" onSubmit={(event) => submitAssignment(event, assignment._id)}>
                               <label className="field"><span>Your response</span><textarea className="textarea" name="text" maxLength="20000" defaultValue={assignment.submission?.text || ''} disabled={Boolean(assignment.submission?.gradedAt) || new Date() >= new Date(assignment.dueAt)} /></label>
                               <label className="field"><span>Attach PDF (optional, up to 10 MB)</span><input className="input" name="file" type="file" accept="application/pdf,.pdf" disabled={Boolean(assignment.submission?.gradedAt) || new Date() >= new Date(assignment.dueAt)} /></label>
-                              {assignment.submission?.file?.storageKey && (
+                              {can('learning.submissions.download') && assignment.submission?.file?.storageKey && (
                                 <button
                                   className="text-button"
                                   type="button"
@@ -371,14 +381,14 @@ function LMSWorkspace() {
                               )}
                             </form>
                           )}
-                          {canManage && (
+                          {canManage && can('learning.assignments.read') && (
                             <div className="lms-submissions">
                               <h3>Submissions ({assignment.submissions?.length || 0})</h3>
                               {assignment.submissions?.map((submission) => (
                                 <div className="lms-submission" key={submission._id}>
                                   <strong>{submission.student?.name || 'Student'}</strong>
                                   {submission.text && <p>{submission.text}</p>}
-                                  {submission.file?.storageKey && (
+                                  {can('learning.submissions.download') && submission.file?.storageKey && (
                                     <button
                                       className="text-button"
                                       type="button"
@@ -387,7 +397,7 @@ function LMSWorkspace() {
                                       Download {submission.file.originalName}
                                     </button>
                                   )}
-                                  {canManage && (
+                                  {canManage && can('learning.submissions.grade') && (
                                     <form className="lms-inline-form" onSubmit={(event) => gradeSubmission(event, submission._id)}>
                                       <label className="field"><span>Points (out of {assignment.maxPoints})</span><input className="input" name="points" type="number" min="0" max={assignment.maxPoints} step="any" defaultValue={submission.points ?? ''} required /></label>
                                       <label className="field"><span>Feedback</span><textarea className="textarea" name="feedback" maxLength="5000" defaultValue={submission.feedback} /></label>
@@ -407,7 +417,7 @@ function LMSWorkspace() {
                 )}
                 {section === 'discussions' && (
                   <>
-                    {user && (
+                    {user && can('learning.discussions.create') && (
                       <form className="lms-form" onSubmit={createDiscussionPost}>
                         <h2>{replyTarget ? `Reply to ${replyTarget.author?.name || 'discussion'}` : 'Start a discussion'}</h2>
                         {replyTarget && <button className="text-button" type="button" onClick={() => setReplyTarget(null)}>Cancel reply</button>}
@@ -433,12 +443,12 @@ function LMSWorkspace() {
                             )
                             : <p>{post.content}</p>}
                           <p className="muted">{post.author?.name || 'User'} · {formatDate(post.createdAt)}</p>
-                          {user && !post.parent && !post.deletedAt && <button className="text-button" type="button" onClick={() => { setReplyTarget(post); setReplyText('') }}>Reply</button>}
+                          {can('learning.discussions.create') && user && !post.parent && !post.deletedAt && <button className="text-button" type="button" onClick={() => { setReplyTarget(post); setReplyText('') }}>Reply</button>}
                           <div className="lms-action-row">
-                            {!post.deletedAt && (canManage || String(post.author?._id) === String(user?._id)) && editingPostId !== post._id && (
+                            {can('learning.discussions.update') && !post.deletedAt && (canManage || String(post.author?._id) === String(user?._id)) && editingPostId !== post._id && (
                               <button className="btn btn-secondary" type="button" onClick={() => { setEditingPostId(post._id); setEditingPostText(post.content) }}>Edit post</button>
                             )}
-                            {(canManage || (!post.deletedAt && String(post.author?._id) === String(user?._id))) && (
+                            {can('learning.discussions.delete') && (canManage || (!post.deletedAt && String(post.author?._id) === String(user?._id))) && (
                               <button className="btn btn-danger" type="button" onClick={() => deleteItem('/learning-tools/discussions', post._id, 'Discussion post')}>Delete post</button>
                             )}
                           </div>
@@ -450,7 +460,7 @@ function LMSWorkspace() {
                 )}
                 {section === 'schedule' && (
                   <>
-                    {canManage && (
+                    {canManage && can('learning.schedule.create') && (
                       <form className="lms-form" onSubmit={createScheduleEvent}>
                         <h2>Add schedule event</h2>
                         <label className="field"><span>Event title</span><input className="input" name="title" maxLength="150" required /></label>
@@ -468,15 +478,15 @@ function LMSWorkspace() {
                           <p>{event.description}</p>
                           <p className="muted">{formatDate(event.startsAt)}{event.endsAt ? ` – ${formatDate(event.endsAt)}` : ''}</p>
                           {event.location && <p>{event.location}</p>}
-                          {canManage && (
+                          {canManage && (can('learning.schedule.update') || can('learning.schedule.delete')) && (
                             <>
                               <div className="lms-action-row">
-                                <button className="btn btn-secondary" type="button" onClick={() => setEditingEventId(editingEventId === event._id ? '' : event._id)}>
+                                {can('learning.schedule.update') && <button className="btn btn-secondary" type="button" onClick={() => setEditingEventId(editingEventId === event._id ? '' : event._id)}>
                                   {editingEventId === event._id ? 'Cancel edit' : 'Edit event'}
-                                </button>
-                                <button className="btn btn-danger" type="button" onClick={() => deleteItem('/learning-tools/schedule', event._id, 'Event')}>Remove event</button>
+                                </button>}
+                                {can('learning.schedule.delete') && <button className="btn btn-danger" type="button" onClick={() => deleteItem('/learning-tools/schedule', event._id, 'Event')}>Remove event</button>}
                               </div>
-                              {editingEventId === event._id && (
+                              {can('learning.schedule.update') && editingEventId === event._id && (
                                 <form className="lms-form" onSubmit={(submitEvent) => updateScheduleEvent(submitEvent, event._id)}>
                                   <label className="field"><span>Event title</span><input className="input" name="title" maxLength="150" defaultValue={event.title} required /></label>
                                   <label className="field"><span>Details</span><textarea className="textarea" name="description" maxLength="2000" defaultValue={event.description} /></label>
@@ -505,7 +515,7 @@ function LMSWorkspace() {
                           : <p className="lms-grade">{grade.points} / {grade.assignment?.maxPoints}</p>}
                         {grade.feedback && <p>{grade.feedback}</p>}
                         <p className="muted">Submitted {formatDate(grade.submittedAt)}{grade.gradedAt ? ` · Graded ${formatDate(grade.gradedAt)}` : ''}</p>
-                        {canManage && (
+                        {canManage && can('learning.submissions.grade') && (
                           <form className="lms-inline-form" onSubmit={(event) => gradeSubmission(event, grade._id)}>
                             <label className="field"><span>Points (out of {grade.assignment?.maxPoints})</span><input className="input" name="points" type="number" min="0" max={grade.assignment?.maxPoints} step="any" defaultValue={grade.points ?? ''} required /></label>
                             <label className="field"><span>Feedback</span><textarea className="textarea" name="feedback" maxLength="5000" defaultValue={grade.feedback} /></label>
@@ -519,7 +529,7 @@ function LMSWorkspace() {
                 )}
                 {section === 'resources' && (
                   <>
-                    {canManage && (
+                    {canManage && can('learning.resources.create') && (
                       <form className="lms-form" onSubmit={createResource}>
                         <h2>Add course resource</h2>
                         <label className="field"><span>Title</span><input className="input" name="title" maxLength="150" required /></label>
@@ -537,12 +547,12 @@ function LMSWorkspace() {
                           <h2>{resource.title}</h2>
                           {resource.description && <p>{resource.description}</p>}
                           {resource.type === 'file'
-                            ? <button className="text-button" type="button" onClick={() => downloadFile(resource.downloadUrl, resource.file?.originalName)}>Download {resource.file?.originalName || 'PDF file'}</button>
+                            ? can('learning.resources.download') && <button className="text-button" type="button" onClick={() => downloadFile(resource.downloadUrl, resource.file?.originalName)}>Download {resource.file?.originalName || 'PDF file'}</button>
                             : <a href={resource.url} target="_blank" rel="noreferrer">Open resource link</a>}
-                          {canManage && (
+                          {canManage && (can('learning.resources.update') || can('learning.resources.delete')) && (
                             <>
                               <div className="lms-action-row">
-                                <button
+                                {can('learning.resources.update') && <button
                                   className="btn btn-secondary"
                                   type="button"
                                   onClick={() => {
@@ -551,10 +561,10 @@ function LMSWorkspace() {
                                   }}
                                 >
                                   {editingResourceId === resource._id ? 'Cancel edit' : 'Edit resource'}
-                                </button>
-                                <button className="btn btn-danger" type="button" onClick={() => deleteItem('/learning-tools/resources', resource._id, 'Resource')}>Remove resource</button>
+                                </button>}
+                                {can('learning.resources.delete') && <button className="btn btn-danger" type="button" onClick={() => deleteItem('/learning-tools/resources', resource._id, 'Resource')}>Remove resource</button>}
                               </div>
-                              {editingResourceId === resource._id && (
+                              {can('learning.resources.update') && editingResourceId === resource._id && (
                                 <form className="lms-form" onSubmit={(event) => updateResource(event, resource._id)}>
                                   <label className="field"><span>Title</span><input className="input" name="title" maxLength="150" defaultValue={resource.title} required /></label>
                                   <label className="field"><span>Description</span><textarea className="textarea" name="description" maxLength="2000" defaultValue={resource.description} /></label>

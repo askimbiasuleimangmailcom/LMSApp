@@ -12,6 +12,7 @@ const {
   verifyEmailCode,
 } = require('../services/twoFactorService');
 const { removeProfilePhoto, storeProfilePhoto } = require('../services/profilePhotoService');
+const { getEffectivePermissions } = require('../services/permissionService');
 const { normalizeProfile, selectProfileForRole } = require('../utils/userProfile');
 
 const isTwoFactorRequired = (role) => ['instructor', 'admin', 'superadmin'].includes(role);
@@ -574,12 +575,17 @@ const googleLogin = async (req, res, next) => {
   }
 };
 
-const getCurrentUser = async (req, res) => {
-  res.status(200).json({
-    user: {
-      ...publicUser(req.user),
-    },
-  });
+const getCurrentUser = async (req, res, next) => {
+  try {
+    res.status(200).json({
+      user: {
+        ...publicUser(req.user),
+        permissions: await getEffectivePermissions(req.user),
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
 };
 
 module.exports = {

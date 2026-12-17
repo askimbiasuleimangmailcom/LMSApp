@@ -108,7 +108,7 @@ const profileState = (user) => {
 }
 
 function Profile() {
-  const { user, updateUser } = useAuth()
+  const { user, updateUser, can } = useAuth()
   const [profileDraft, setProfileDraft] = useState(null)
   const profile = profileDraft || profileState(user)
   const [photoSelection, setPhotoSelection] = useState(null)
@@ -296,7 +296,9 @@ function Profile() {
                     {error && <p className="alert" role="alert">{error}</p>}
                     {notice && <p className="admin-notice" role="status">{notice}</p>}
                   </div>
-                  <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save profile'}</button>
+                  {can('account.profile.update')
+                    ? <button className="btn btn-primary" type="submit" disabled={saving}>{saving ? 'Saving...' : 'Save profile'}</button>
+                    : <p className="muted" role="status">Profile updates are disabled for your account.</p>}
                 </div>
               </form>
             </section>

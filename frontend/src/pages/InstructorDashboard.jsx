@@ -6,14 +6,14 @@ import CourseAccessBadge from '../components/CourseAccessBadge.jsx'
 import { useAuth } from '../context/useAuth.js'
 
 function InstructorDashboard() {
-  const { user } = useAuth()
+  const { user, can } = useAuth()
   const isInstructor = user?.role === 'instructor'
   const [courses, setCourses] = useState([])
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(() => can('courses.list'))
 
   useEffect(() => {
-    if (!user?._id) return
+    if (!user?._id || !can('courses.list')) return undefined
 
     let active = true
     api.get('/courses', {
@@ -30,7 +30,7 @@ function InstructorDashboard() {
       })
 
     return () => { active = false }
-  }, [isInstructor, user?._id])
+  }, [can, isInstructor, user?._id])
 
   const deleteCourse = async (courseId) => {
     if (!window.confirm('Delete this course?')) return
@@ -48,15 +48,15 @@ function InstructorDashboard() {
       <Navbar />
       <main className="page dashboard-page">
         <div className="container">
-        <div className="page-header"><div><p className="eyebrow">{isInstructor ? 'Instructor workspace' : 'Administration'}</p><h1 className="page-title">{isInstructor ? 'My courses' : 'Course management'}</h1><p className="page-subtitle">{isInstructor ? 'Create and manage your learning programs.' : 'Manage courses across the learning platform.'}</p></div><div className="dashboard-actions">{isInstructor && <Link className="btn btn-secondary" to="/ai">AI content assistant</Link>}<Link className="btn btn-primary" to="/instructor/courses/new">Create course</Link></div></div>
+        <div className="page-header"><div><p className="eyebrow">{isInstructor ? 'Instructor workspace' : 'Administration'}</p><h1 className="page-title">{isInstructor ? 'My courses' : 'Course management'}</h1><p className="page-subtitle">{isInstructor ? 'Create and manage your learning programs.' : 'Manage courses across the learning platform.'}</p></div><div className="dashboard-actions">{isInstructor && can('ai.generate') && <Link className="btn btn-secondary" to="/ai">AI content assistant</Link>}{can('courses.create') && <Link className="btn btn-primary" to="/instructor/courses/new">Create course</Link>}</div></div>
         {loading && <div className="empty-state">Loading courses...</div>}
         {error && <p className="alert" role="alert">{error}</p>}
-        {!loading && courses.length === 0 && <div className="empty-state"><h2>Create your first course</h2><p className="muted">Share your knowledge with students.</p><Link className="btn btn-primary" style={{marginTop:'18px'}} to="/instructor/courses/new">Create course</Link></div>}
+        {!loading && courses.length === 0 && <div className="empty-state"><h2>{can('courses.create') ? 'Create your first course' : 'No courses available'}</h2><p className="muted">{can('courses.create') ? 'Share your knowledge with students.' : 'No courses are available for this account.'}</p>{can('courses.create') && <Link className="btn btn-primary" style={{marginTop:'18px'}} to="/instructor/courses/new">Create course</Link>}</div>}
         <section className="instructor-grid">
           {courses.map((course) => (
             <article className="card instructor-card" key={course._id}>
               {course.thumbnail && <Link className="dashboard-cover-link" to={`/courses/${course._id}`} aria-label={`View ${course.title}`}><img src={course.thumbnail} alt={course.title} /></Link>}
-              <div><p className="course-kicker">Published course</p><CourseAccessBadge course={course} /><h2>{course.title}</h2><p className="muted">{course.lessons?.length || 0} lessons</p><div className="card-actions"><Link className="btn btn-secondary" to={`/instructor/courses/${course._id}/edit`}>Edit course</Link><button className="btn btn-danger" type="button" onClick={() => deleteCourse(course._id)}>Delete</button></div></div>
+              <div><p className="course-kicker">Published course</p><CourseAccessBadge course={course} /><h2>{course.title}</h2><p className="muted">{course.lessons?.length || 0} lessons</p><div className="card-actions">{can('courses.update') && <Link className="btn btn-secondary" to={`/instructor/courses/${course._id}/edit`}>Edit course</Link>}{can('courses.delete') && <button className="btn btn-danger" type="button" onClick={() => deleteCourse(course._id)}>Delete</button>}</div></div>
             </article>
           ))}
         </section>

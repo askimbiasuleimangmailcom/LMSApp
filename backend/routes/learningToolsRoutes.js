@@ -22,7 +22,7 @@ const {
   updateResource,
   updateScheduleEvent,
 } = require('../controllers/learningToolsController');
-const { protect, authorize } = require('../middleware/authMiddleware');
+const { protect, authorize, requirePermission } = require('../middleware/authMiddleware');
 const learningFileUpload = require('../middleware/learningFileUpload');
 
 const router = express.Router();
@@ -34,29 +34,29 @@ const workspaceManagerOnly = (req, res, next) => {
   return next();
 };
 
-router.get('/assignments', listAssignments);
-router.post('/assignments', createAssignment);
-router.patch('/assignments/:assignmentId', updateAssignment);
-router.delete('/assignments/:assignmentId', deleteAssignment);
-router.post('/assignments/:assignmentId/submissions', authorize('student'), learningFileUpload, submitAssignment);
-router.patch('/submissions/:submissionId/grade', gradeSubmission);
-router.get('/submissions/:submissionId/download', downloadSubmission);
-router.get('/grades', listGrades);
+router.get('/assignments', requirePermission('learning.assignments.read'), listAssignments);
+router.post('/assignments', requirePermission('learning.assignments.create'), createAssignment);
+router.patch('/assignments/:assignmentId', requirePermission('learning.assignments.update'), updateAssignment);
+router.delete('/assignments/:assignmentId', requirePermission('learning.assignments.delete'), deleteAssignment);
+router.post('/assignments/:assignmentId/submissions', authorize('student'), requirePermission('learning.assignments.submit'), learningFileUpload, submitAssignment);
+router.patch('/submissions/:submissionId/grade', requirePermission('learning.submissions.grade'), gradeSubmission);
+router.get('/submissions/:submissionId/download', requirePermission('learning.submissions.download'), downloadSubmission);
+router.get('/grades', requirePermission('learning.grades.read'), listGrades);
 
-router.get('/discussions', listDiscussionPosts);
-router.post('/discussions', createDiscussionPost);
-router.patch('/discussions/:postId', updateDiscussionPost);
-router.delete('/discussions/:postId', deleteDiscussionPost);
+router.get('/discussions', requirePermission('learning.discussions.read'), listDiscussionPosts);
+router.post('/discussions', requirePermission('learning.discussions.create'), createDiscussionPost);
+router.patch('/discussions/:postId', requirePermission('learning.discussions.update'), updateDiscussionPost);
+router.delete('/discussions/:postId', requirePermission('learning.discussions.delete'), deleteDiscussionPost);
 
-router.get('/schedule', listSchedule);
-router.post('/schedule', createScheduleEvent);
-router.patch('/schedule/:eventId', updateScheduleEvent);
-router.delete('/schedule/:eventId', deleteScheduleEvent);
+router.get('/schedule', requirePermission('learning.schedule.read'), listSchedule);
+router.post('/schedule', requirePermission('learning.schedule.create'), createScheduleEvent);
+router.patch('/schedule/:eventId', requirePermission('learning.schedule.update'), updateScheduleEvent);
+router.delete('/schedule/:eventId', requirePermission('learning.schedule.delete'), deleteScheduleEvent);
 
-router.get('/resources', listResources);
-router.post('/resources', workspaceManagerOnly, learningFileUpload, createResource);
-router.get('/resources/:resourceId/download', downloadResource);
-router.patch('/resources/:resourceId', workspaceManagerOnly, learningFileUpload, updateResource);
-router.delete('/resources/:resourceId', deleteResource);
+router.get('/resources', requirePermission('learning.resources.read'), listResources);
+router.post('/resources', workspaceManagerOnly, requirePermission('learning.resources.create'), learningFileUpload, createResource);
+router.get('/resources/:resourceId/download', requirePermission('learning.resources.download'), downloadResource);
+router.patch('/resources/:resourceId', workspaceManagerOnly, requirePermission('learning.resources.update'), learningFileUpload, updateResource);
+router.delete('/resources/:resourceId', requirePermission('learning.resources.delete'), deleteResource);
 
 module.exports = router;

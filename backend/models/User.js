@@ -63,6 +63,14 @@ const profileSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const permissionOverrideSchema = new mongoose.Schema(
+  {
+    key: { type: String, required: true },
+    allowed: { type: Boolean, required: true },
+  },
+  { _id: false }
+);
+
 const userSchema = new mongoose.Schema(
   {
     name: {
@@ -90,6 +98,10 @@ const userSchema = new mongoose.Schema(
       type: String,
       enum: ['student', 'instructor', 'admin', 'superadmin'],
       default: 'student',
+    },
+    permissionOverrides: {
+      type: [permissionOverrideSchema],
+      default: [],
     },
     isActive: {
       type: Boolean,

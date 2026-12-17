@@ -3,11 +3,27 @@ const Enrollment = require('../models/Enrollment');
 const AdminAuditLog = require('../models/AdminAuditLog');
 const hasCourseAccess = require('../utils/courseAccess');
 const { removeCourseLearningData } = require('../services/learningToolsCleanup');
+const { storeCourseThumbnail } = require('../services/courseThumbnailService');
 
 const isValidId = (id) => /^[0-9a-fA-F]{24}$/.test(id);
 const isPlatformAdmin = (user) => ['admin', 'superadmin'].includes(user.role);
 const canManageCourse = (user, course) =>
   isPlatformAdmin(user) || course.instructor.toString() === user._id.toString();
+
+const uploadCourseThumbnail = async (req, res, next) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({ message: 'Select a course thumbnail to upload' });
+    }
+    const thumbnail = await storeCourseThumbnail(req.file);
+    res.status(201).json({ thumbnail });
+  } catch (error) {
+    if (error.statusCode) {
+      return res.status(error.statusCode).json({ message: error.message });
+    }
+    next(error);
+  }
+};
 
 const createCourse = async (req, res, next) => {
   try {
@@ -357,6 +373,7 @@ const reorderLessons = async (req, res, next) => {
 };
 
 module.exports = {
+  uploadCourseThumbnail,
   createCourse,
   getAllCourses,
   getCourseById,

@@ -55,15 +55,31 @@ export function AuthProvider({ children }) {
   }, [])
 
   const updateUser = useCallback((updatedUser) => {
-    localStorage.setItem('lms_user', JSON.stringify(updatedUser))
-    setUser(updatedUser)
+    setUser((current) => {
+      const nextUser = {
+        ...updatedUser,
+        permissions: updatedUser.permissions || current?.permissions || {},
+      }
+      localStorage.setItem('lms_user', JSON.stringify(nextUser))
+      return nextUser
+    })
   }, [])
 
   const completeLogin = useCallback((data) => {
     localStorage.setItem('lms_token', data.token)
-    setAuthReady(true)
+    setAuthReady(false)
     updateUser(data.user)
+    api.get('/auth/me')
+      .then(({ data: response }) => updateUser(response.user))
+      .catch(() => {
+        setUser(null)
+        localStorage.removeItem('lms_user')
+        localStorage.removeItem('lms_token')
+      })
+      .finally(() => setAuthReady(true))
   }, [updateUser])
+
+  const can = useCallback((permission) => user?.permissions?.[permission] === true, [user])
 
   const login = useCallback(async (credentials) => {
     setLoading(true)
@@ -106,8 +122,8 @@ export function AuthProvider({ children }) {
   }, [])
 
   const value = useMemo(
-    () => ({ user, loading, authReady, login, loginWithGoogle, completeLogin, updateUser, register, logout, isAuthenticated: Boolean(user) }),
-    [user, loading, authReady, login, loginWithGoogle, completeLogin, updateUser, register, logout],
+    () => ({ user, loading, authReady, login, loginWithGoogle, completeLogin, updateUser, can, register, logout, isAuthenticated: Boolean(user) }),
+    [user, loading, authReady, login, loginWithGoogle, completeLogin, updateUser, can, register, logout],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

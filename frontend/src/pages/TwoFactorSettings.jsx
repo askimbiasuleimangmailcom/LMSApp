@@ -13,8 +13,9 @@ const defaultRoute = (role) => ['admin', 'superadmin'].includes(role)
 function TwoFactorSettings() {
   const { state } = useLocation()
   const navigate = useNavigate()
-  const { user, completeLogin } = useAuth()
+  const { user, completeLogin, can } = useAuth()
   const setupToken = state?.setupToken || ''
+  const canManageSecurity = can('account.security.manage') || Boolean(setupToken)
   const [methods, setMethods] = useState(state?.user?.twoFactorMethods || [])
   const [required, setRequired] = useState(Boolean(state?.user?.twoFactorRequired))
   const [loading, setLoading] = useState(!setupToken)
@@ -248,7 +249,7 @@ function TwoFactorSettings() {
                       <button
                         className="btn btn-secondary"
                         type="button"
-                        disabled={busy || (required && methods.length <= 1)}
+                        disabled={!canManageSecurity || busy || (required && methods.length <= 1)}
                         onClick={() => beginRemove(method)}
                       >
                         Disable
@@ -267,8 +268,8 @@ function TwoFactorSettings() {
                   ) : (
                     <>
                       <p className="muted">Enter the code sent to your account email.</p>
-                      {!emailSent && <button className="btn btn-secondary" type="button" disabled={busy || restartSignIn} onClick={() => sendEmailCode('setup')}>Send email code</button>}
-                      {emailSent && <button className="text-button" type="button" disabled={busy || restartSignIn} onClick={() => sendEmailCode('setup')}>Resend code</button>}
+                      {!emailSent && <button className="btn btn-secondary" type="button" disabled={!canManageSecurity || busy || restartSignIn} onClick={() => sendEmailCode('setup')}>Send email code</button>}
+                      {emailSent && <button className="text-button" type="button" disabled={!canManageSecurity || busy || restartSignIn} onClick={() => sendEmailCode('setup')}>Resend code</button>}
                     </>
                   )}
                   <label className="field">
@@ -276,7 +277,7 @@ function TwoFactorSettings() {
                     <input className="input" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength="6" required value={code} onChange={updateSetupCode} disabled={busy || restartSignIn} />
                   </label>
                   <div className="two-factor-actions">
-                    <button className="btn btn-primary" type="submit" disabled={busy || restartSignIn || code.length !== 6 || (pendingMethod === 'email' && !emailSent)}>{busy ? 'Verifying...' : 'Verify and enable'}</button>
+                    <button className="btn btn-primary" type="submit" disabled={!canManageSecurity || busy || restartSignIn || code.length !== 6 || (pendingMethod === 'email' && !emailSent)}>{busy ? 'Verifying...' : 'Verify and enable'}</button>
                     <button className="btn btn-secondary" type="button" disabled={busy || restartSignIn} onClick={() => { setPendingMethod(''); setQrCodeDataUrl(''); setCode(''); setNotice('') }}>Cancel</button>
                   </div>
                 </form>
@@ -285,10 +286,10 @@ function TwoFactorSettings() {
                 <form className="two-factor-setup-form" onSubmit={removeMethod}>
                   <h2>Disable {methodLabels[removingMethod]}</h2>
                   <PasswordInput id="remove-two-factor-password" label="Current password" autoComplete="current-password" required value={removalPassword} onChange={(event) => setRemovalPassword(event.target.value)} />
-                  {removingMethod === 'email' && !removalEmailSent && (
+                  {canManageSecurity && removingMethod === 'email' && !removalEmailSent && (
                     <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => sendEmailCode('remove')}>Send email code</button>
                   )}
-                  {removingMethod === 'email' && removalEmailSent && (
+                  {canManageSecurity && removingMethod === 'email' && removalEmailSent && (
                     <button className="text-button" type="button" disabled={busy} onClick={() => sendEmailCode('remove')}>Resend code</button>
                   )}
                   <label className="field">
@@ -296,23 +297,24 @@ function TwoFactorSettings() {
                     <input className="input" type="text" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9 ]{6,8}" maxLength="8" required value={removalCode} onChange={(event) => setRemovalCode(event.target.value)} />
                   </label>
                   <div className="two-factor-actions">
-                    <button className="btn btn-danger" type="submit" disabled={busy || (removingMethod === 'email' && !removalEmailSent)}>{busy ? 'Disabling...' : 'Confirm disable'}</button>
+                    <button className="btn btn-danger" type="submit" disabled={!canManageSecurity || busy || (removingMethod === 'email' && !removalEmailSent)}>{busy ? 'Disabling...' : 'Confirm disable'}</button>
                     <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => setRemovingMethod('')}>Cancel</button>
                   </div>
                 </form>
               )}
               {!pendingMethod && !setupToken && (
                 <div className="two-factor-actions">
-                  {!methods.includes('totp') && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => startSetup('totp')}>Enable authenticator app</button>}
-                  {!methods.includes('email') && <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => startSetup('email')}>Enable email verification</button>}
+                  {!methods.includes('totp') && <button className="btn btn-secondary" type="button" disabled={!canManageSecurity || busy} onClick={() => startSetup('totp')}>Enable authenticator app</button>}
+                  {!methods.includes('email') && <button className="btn btn-secondary" type="button" disabled={!canManageSecurity || busy} onClick={() => startSetup('email')}>Enable email verification</button>}
                 </div>
               )}
               {setupToken && !pendingMethod && (
                 <div className="two-factor-actions">
-                  <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => startSetup('totp')}>Set up authenticator app</button>
-                  <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => startSetup('email')}>Set up email verification</button>
+                  <button className="btn btn-secondary" type="button" disabled={!canManageSecurity || busy} onClick={() => startSetup('totp')}>Set up authenticator app</button>
+                  <button className="btn btn-secondary" type="button" disabled={!canManageSecurity || busy} onClick={() => startSetup('email')}>Set up email verification</button>
                 </div>
               )}
+              {!canManageSecurity && <p className="muted" role="status">Two-factor changes are disabled for your account.</p>}
             </>
           )}
         </section>

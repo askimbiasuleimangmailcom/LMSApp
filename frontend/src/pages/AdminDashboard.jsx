@@ -5,6 +5,7 @@ import Navbar from '../components/Navbar.jsx'
 import CourseAccessBadge from '../components/CourseAccessBadge.jsx'
 import { useAuth } from '../context/useAuth.js'
 import UserAvatar from '../components/UserAvatar.jsx'
+import AdminPermissionsPanel from '../components/AdminPermissionsPanel.jsx'
 
 const availableRoles = ['student', 'instructor', 'admin', 'superadmin']
 const roleLabel = (role) => role === 'superadmin'
@@ -42,9 +43,11 @@ function AdminActionFeedback({ error, notice, onDismiss }) {
 }
 
 function AdminDashboard() {
-  const { user: currentUser } = useAuth()
+  const { user: currentUser, can } = useAuth()
   const isSuperAdmin = currentUser?.role === 'superadmin'
-  const [activeTab, setActiveTab] = useState('overview')
+  const [activeTab, setActiveTab] = useState(() => (
+    isSuperAdmin || can('admin.metrics.read') ? 'overview' : 'users'
+  ))
   const [metrics, setMetrics] = useState(null)
   const [metricsLoading, setMetricsLoading] = useState(true)
   const [metricsError, setMetricsError] = useState('')
@@ -70,15 +73,16 @@ function AdminDashboard() {
     return () => { active = false }
   }, [activeTab])
 
-  const tabs = isSuperAdmin
-    ? [
-      ['overview', 'Overview'],
-      ['users', 'Users & roles'],
+  const tabs = [
+    ...(isSuperAdmin || can('admin.metrics.read') ? [['overview', 'Overview']] : []),
+    ...(isSuperAdmin || can('admin.users.read') ? [['users', 'Users & roles']] : []),
+    ...(isSuperAdmin ? [
       ['courses', 'Courses'],
       ['enrollments', 'Enrollments'],
       ['audit', 'Audit history'],
-    ]
-    : [['overview', 'Overview'], ['users', 'Users & roles']]
+      ['permissions', 'Permissions'],
+    ] : []),
+  ]
 
   return (
     <div className="site-shell">
@@ -95,7 +99,7 @@ function AdminDashboard() {
                   : 'Manage student and instructor accounts across the platform.'}
               </p>
             </div>
-            <Link className="btn btn-primary" to="/instructor">Manage courses</Link>
+            {(can('courses.list') || can('courses.create')) && <Link className="btn btn-primary" to="/instructor">Manage courses</Link>}
           </div>
 
           <nav className="admin-tabs" aria-label="Admin sections">
@@ -112,7 +116,8 @@ function AdminDashboard() {
             ))}
           </nav>
 
-          {activeTab === 'overview' && (
+          {!tabs.length && <p className="admin-permission-note" role="status">No administration sections are enabled for your account. Contact a Super Admin.</p>}
+          {activeTab === 'overview' && (isSuperAdmin || can('admin.metrics.read')) && (
             <OverviewPanel
               currentUser={currentUser}
               metrics={metrics}
@@ -121,10 +126,11 @@ function AdminDashboard() {
               isSuperAdmin={isSuperAdmin}
             />
           )}
-          {activeTab === 'users' && <UsersPanel currentUser={currentUser} isSuperAdmin={isSuperAdmin} />}
+          {activeTab === 'users' && (isSuperAdmin || can('admin.users.read')) && <UsersPanel currentUser={currentUser} isSuperAdmin={isSuperAdmin} can={can} />}
           {activeTab === 'courses' && isSuperAdmin && <CoursesPanel />}
           {activeTab === 'enrollments' && isSuperAdmin && <EnrollmentsPanel />}
           {activeTab === 'audit' && isSuperAdmin && <AuditPanel />}
+          {activeTab === 'permissions' && isSuperAdmin && <AdminPermissionsPanel />}
 
           <p className="admin-permission-note">
             {isSuperAdmin
@@ -169,7 +175,7 @@ function OverviewPanel({ currentUser, metrics, loading, error, isSuperAdmin }) {
   )
 }
 
-function UsersPanel({ currentUser, isSuperAdmin }) {
+function UsersPanel({ currentUser, isSuperAdmin, can }) {
   const [users, setUsers] = useState([])
   const [roleDrafts, setRoleDrafts] = useState({})
   const [selectedIds, setSelectedIds] = useState([])
@@ -311,6 +317,7 @@ function UsersPanel({ currentUser, isSuperAdmin }) {
   }
 
   const selectableUsers = users.filter((user) => user._id !== currentUser?._id)
+  const canUpdateRoles = isSuperAdmin || can('admin.users.roles.update')
   const allSelected = selectableUsers.length > 0 &&
     selectableUsers.every((user) => selectedIds.includes(user._id))
 
@@ -336,7 +343,7 @@ function UsersPanel({ currentUser, isSuperAdmin }) {
           <option value="suspended">Suspended</option>
         </select>
       </div>
-      {isSuperAdmin && selectedIds.length > 0 && (
+      {isSuperAdmin && canUpdateRoles && selectedIds.length > 0 && (
         <div className="bulk-toolbar">
           <span>{selectedIds.length} selected</span>
           <select className="select role-select" aria-label="Bulk role" value={bulkRole} onChange={(event) => setBulkRole(event.target.value)}>
@@ -352,7 +359,7 @@ function UsersPanel({ currentUser, isSuperAdmin }) {
         <div className="empty-state">No accounts match these filters.</div>
       ) : (
         <>
-          {isSuperAdmin && (
+          {isSuperAdmin && canUpdateRoles && (
             <label className="select-all-users">
               <input type="checkbox" checked={allSelected} onChange={toggleAll} />
               Select all manageable accounts on this page
@@ -360,13 +367,13 @@ function UsersPanel({ currentUser, isSuperAdmin }) {
           )}
           <div className="user-list">
             {users.map((item) => {
-              const canManage = item._id !== currentUser?._id &&
+              const canManage = canUpdateRoles && item._id !== currentUser?._id &&
                 (isSuperAdmin || ['student', 'instructor'].includes(item.role))
               const roles = isSuperAdmin ? availableRoles : ['student', 'instructor']
               const selectedRole = roleDrafts[item._id] || item.role
               return (
                 <article className="user-row" key={item._id}>
-                  {isSuperAdmin && item._id !== currentUser?._id ? (
+                  {isSuperAdmin && canUpdateRoles && item._id !== currentUser?._id ? (
                     <input
                       type="checkbox"
                       aria-label={`Select ${item.email}`}

@@ -8,7 +8,7 @@ const {
   listStudentConversations,
   getStudentConversationMessages,
 } = require('../controllers/aiConversationController');
-const { protect, authorize } = require('../middleware/authMiddleware');
+const { protect, authorize, requirePermission } = require('../middleware/authMiddleware');
 
 const router = express.Router();
 const aiRequestLimit = rateLimit({
@@ -20,18 +20,19 @@ const aiRequestLimit = rateLimit({
 });
 
 router.use(protect);
-router.get('/admin/conversations', authorize('admin'), listStudentConversations);
+router.get('/admin/conversations', authorize('admin'), requirePermission('ai.history.read'), listStudentConversations);
 router.get(
   '/admin/conversations/:conversationId/messages',
   authorize('admin'),
+  requirePermission('ai.history.read'),
   getStudentConversationMessages
 );
 
 router.use(authorize('student', 'instructor', 'admin'));
-router.get('/providers', getProviders);
-router.get('/conversations', listConversations);
-router.get('/conversations/:conversationId/messages', getConversationMessages);
-router.delete('/conversations/:conversationId', deleteConversation);
-router.post('/generate', aiRequestLimit, generate);
+router.get('/providers', requirePermission('ai.providers.read'), getProviders);
+router.get('/conversations', requirePermission('ai.conversations.read'), listConversations);
+router.get('/conversations/:conversationId/messages', requirePermission('ai.conversations.read'), getConversationMessages);
+router.delete('/conversations/:conversationId', requirePermission('ai.conversations.delete'), deleteConversation);
+router.post('/generate', requirePermission('ai.generate'), aiRequestLimit, generate);
 
 module.exports = router;

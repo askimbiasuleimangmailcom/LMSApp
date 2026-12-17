@@ -10,12 +10,20 @@ const workspaceLinks = [
   ['grades', 'Grades'],
   ['resources', 'Resources'],
 ]
+const workspacePermissions = {
+  assignments: 'learning.assignments.read',
+  discussions: 'learning.discussions.read',
+  schedule: 'learning.schedule.read',
+  grades: 'learning.grades.read',
+  resources: 'learning.resources.read',
+}
 
 function Navbar() {
-  const { isAuthenticated, user, logout } = useAuth()
+  const { isAuthenticated, user, logout, can } = useAuth()
   const [menuOpen, setMenuOpen] = useState(false)
   const closeMenu = () => setMenuOpen(false)
   const navLinkClass = ({ isActive }) => `nav-link${isActive ? ' nav-link-active' : ''}`
+  const visibleWorkspaceLinks = workspaceLinks.filter(([section]) => can(workspacePermissions[section]))
 
   return (
     <nav className="navbar">
@@ -39,22 +47,22 @@ function Navbar() {
           <span>{menuOpen ? 'Close' : 'Menu'}</span>
         </button>
         <div id="primary-navigation" className={`nav-links ${menuOpen ? 'nav-links-open' : ''}`} aria-label="Primary navigation">
-        {(!isAuthenticated || user?.role === 'student') && (
+        {(!isAuthenticated || (['student', 'superadmin'].includes(user?.role) && can('courses.list'))) && (
           <NavLink className={navLinkClass} to="/courses" onClick={closeMenu}>Courses</NavLink>
         )}
-        {user?.role === 'student' && (
+        {can('payments.create') && (
           <NavLink className={navLinkClass} to="/courses/cart" onClick={closeMenu}>Course cart</NavLink>
         )}
         {isAuthenticated ? (
           <>
-            <NavLink className={navLinkClass} to="/account/security" onClick={closeMenu}>Security</NavLink>
-            <NavLink className={navLinkClass} to="/ai" onClick={closeMenu}>
+            {can('account.security.read') && <NavLink className={navLinkClass} to="/account/security" onClick={closeMenu}>Security</NavLink>}
+            {can('ai.generate') && <NavLink className={navLinkClass} to="/ai" onClick={closeMenu}>
               {user?.role === 'student' ? 'AI tools' : 'AI assistant'}
-            </NavLink>
-            <details className="nav-workspace-menu">
+            </NavLink>}
+            {visibleWorkspaceLinks.length > 0 && <details className="nav-workspace-menu">
               <summary className="nav-link">Workspace</summary>
               <div className="nav-workspace-dropdown">
-                {workspaceLinks.map(([section, label]) => (
+                {visibleWorkspaceLinks.map(([section, label]) => (
                   <NavLink
                     className={navLinkClass}
                     to={`/workspace/${section}`}
@@ -64,17 +72,20 @@ function Navbar() {
                     {label}
                   </NavLink>
                 ))}
-                <NavLink className={navLinkClass} to="/account/password" onClick={closeMenu}>Change password</NavLink>
+                {can('account.password.change') && <NavLink className={navLinkClass} to="/account/password" onClick={closeMenu}>Change password</NavLink>}
               </div>
-            </details>
+            </details>}
             {['admin', 'superadmin'].includes(user?.role)
               ? <>
-                <NavLink className={navLinkClass} to="/admin" onClick={closeMenu}>{user.role === 'superadmin' ? 'Super Admin' : 'Sub Admin'}</NavLink>
-                <NavLink className={navLinkClass} to="/admin/ai-conversations" onClick={closeMenu}>AI history</NavLink>
+                {(user.role === 'superadmin' || can('admin.metrics.read') || can('admin.users.read')) && <NavLink className={navLinkClass} to="/admin" onClick={closeMenu}>{user.role === 'superadmin' ? 'Super Admin' : 'Sub Admin'}</NavLink>}
+                {(can('courses.list') || can('courses.create')) && <NavLink className={navLinkClass} to="/instructor" onClick={closeMenu}>Course management</NavLink>}
+                {can('ai.history.read') && <NavLink className={navLinkClass} to="/admin/ai-conversations" onClick={closeMenu}>AI history</NavLink>}
               </>
-              : user?.role === 'instructor'
+              : user?.role === 'instructor' && (can('courses.list') || can('courses.create'))
                 ? <NavLink className={navLinkClass} to="/instructor" onClick={closeMenu}>Dashboard</NavLink>
-                : <NavLink className={navLinkClass} to="/dashboard" onClick={closeMenu}>My learning</NavLink>}
+                : user?.role === 'student' && can('enrollments.mine.read')
+                  ? <NavLink className={navLinkClass} to="/dashboard" onClick={closeMenu}>My learning</NavLink>
+                  : null}
             <div className="nav-user">
               <Link
                 className="nav-avatar-link"

@@ -1,7 +1,9 @@
 import { Link } from 'react-router-dom'
 import CourseAccessBadge from './CourseAccessBadge.jsx'
+import { useAuth } from '../context/useAuth.js'
 
 function CourseCard({ course, onAddToCart, inCart = false, cartFull = false }) {
+  const { can } = useAuth()
   const isPaidCourse = ['one_time', 'subscription'].includes(course.accessType)
 
   return (
@@ -33,7 +35,7 @@ function CourseCard({ course, onAddToCart, inCart = false, cartFull = false }) {
           </p>
         )}
         <Link className="course-link" to={`/courses/${course._id}`}>View course <span aria-hidden="true">→</span></Link>
-        {isPaidCourse && onAddToCart && (
+        {isPaidCourse && onAddToCart && can('payments.create') && (
           <button
             className="btn btn-secondary course-cart-button"
             type="button"

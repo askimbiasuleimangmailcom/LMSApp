@@ -19,7 +19,7 @@ const {
   verifyCode,
   verifyAuthenticatorRecoveryCode,
 } = require('../controllers/twoFactorController');
-const { protect } = require('../middleware/authMiddleware');
+const { protect, requirePermission } = require('../middleware/authMiddleware');
 const profilePhotoUpload = require('../middleware/profilePhotoUpload');
 const loadTwoFactorContext = require('../middleware/twoFactorContext');
 
@@ -71,14 +71,14 @@ router.post('/email-login', emailLoginLimit, requestEmailLoginCode);
 router.post('/email-login/verify', emailLoginVerifyLimit, verifyEmailLoginCode);
 router.post('/google', googleLoginLimit, googleLogin);
 router.get('/me', protect, getCurrentUser);
-router.patch('/profile', protect, profileLimit, profilePhotoUpload, updateProfile);
-router.post('/change-password', protect, passwordLimit, changePassword);
-router.get('/2fa/status', protect, getStatus);
-router.post('/2fa/setup', twoFactorSetupLimit, loadTwoFactorContext, beginSetup);
-router.post('/2fa/email-code', twoFactorEmailCodeLimit, loadTwoFactorContext, sendEmailCode);
+router.patch('/profile', protect, requirePermission('account.profile.update'), profileLimit, profilePhotoUpload, updateProfile);
+router.post('/change-password', protect, requirePermission('account.password.change'), passwordLimit, changePassword);
+router.get('/2fa/status', protect, requirePermission('account.security.read'), getStatus);
+router.post('/2fa/setup', twoFactorSetupLimit, loadTwoFactorContext, requirePermission('account.security.manage'), beginSetup);
+router.post('/2fa/email-code', twoFactorEmailCodeLimit, loadTwoFactorContext, requirePermission('account.security.manage'), sendEmailCode);
 router.post('/2fa/recovery-email', twoFactorEmailCodeLimit, loadTwoFactorContext, sendAuthenticatorRecoveryCode);
 router.post('/2fa/recovery-email/verify', twoFactorVerifyLimit, loadTwoFactorContext, verifyAuthenticatorRecoveryCode);
 router.post('/2fa/verify', twoFactorVerifyLimit, loadTwoFactorContext, verifyCode);
-router.post('/2fa/remove', protect, twoFactorRemoveLimit, removeMethod);
+router.post('/2fa/remove', protect, requirePermission('account.security.manage'), twoFactorRemoveLimit, removeMethod);
 
 module.exports = router;

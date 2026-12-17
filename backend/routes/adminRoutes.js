@@ -15,15 +15,25 @@ const {
   deleteEnrollment,
   listAuditLogs,
 } = require('../controllers/adminController');
-const { protect, authorize } = require('../middleware/authMiddleware');
+const {
+  getRolePermissionSettings,
+  saveRolePermissionSettings,
+  getAccountPermissionSettings,
+  saveAccountPermissionSettings,
+} = require('../controllers/permissionController');
+const { protect, authorize, requirePermission } = require('../middleware/authMiddleware');
 
 const router = express.Router();
 
 router.use(protect, authorize('admin'));
-router.get('/metrics', getDashboardMetrics);
-router.get('/users', listUsers);
-router.patch('/users/bulk-role', bulkUpdateUserRoles);
-router.patch('/users/:userId/role', updateUserRole);
+router.get('/permissions', getRolePermissionSettings);
+router.patch('/permissions/roles/:role', saveRolePermissionSettings);
+router.get('/users/:userId/permissions', getAccountPermissionSettings);
+router.patch('/users/:userId/permissions', saveAccountPermissionSettings);
+router.get('/metrics', requirePermission('admin.metrics.read'), getDashboardMetrics);
+router.get('/users', requirePermission('admin.users.read'), listUsers);
+router.patch('/users/bulk-role', requirePermission('admin.users.roles.update'), bulkUpdateUserRoles);
+router.patch('/users/:userId/role', requirePermission('admin.users.roles.update'), updateUserRole);
 router.patch('/users/:userId/status', updateUserStatus);
 router.delete('/users/:userId', deleteUser);
 router.post('/users/:userId/two-factor/reset', resetUserTwoFactor);

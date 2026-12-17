@@ -24,7 +24,7 @@ const actionLabels = Object.fromEntries(Object.values(actionsByRole).flat().map(
 const providerLabels = { gemini: 'Kimbi', copilot: 'Copilot', claude: 'Claude' }
 
 function AIStudio() {
-  const { user } = useAuth()
+  const { user, can } = useAuth()
   const [searchParams] = useSearchParams()
   const isStudent = user?.role === 'student'
   const isInstructor = user?.role === 'instructor'
@@ -56,17 +56,23 @@ function AIStudio() {
 
   useEffect(() => {
     let active = true
-    const courseRequest = isStudent
+    const courseRequest = isStudent && can('enrollments.mine.read')
       ? api.get('/enrollments/my-courses').then(({ data }) =>
         data.enrollments.map((enrollment) => enrollment.course).filter(Boolean))
-      : isInstructor
+      : isInstructor && can('courses.list')
         ? api.get('/courses', { params: { limit: 100 } }).then(({ data }) => data.courses)
         : Promise.resolve([])
+    const providerRequest = can('ai.providers.read')
+      ? api.get('/ai/providers')
+      : Promise.resolve({ data: { providers: [] } })
+    const historyRequest = can('ai.conversations.read')
+      ? api.get('/ai/conversations', { params: { page: 1 } })
+      : Promise.resolve({ data: { conversations: [], pagination: { page: 1, totalPages: 1 } } })
 
     Promise.all([
-      api.get('/ai/providers'),
+      providerRequest,
       courseRequest,
-      api.get('/ai/conversations', { params: { page: 1 } }),
+      historyRequest,
     ])
       .then(([providerResponse, availableCourses, conversationResponse]) => {
         if (!active) return
@@ -92,13 +98,14 @@ function AIStudio() {
       })
 
     return () => { active = false }
-  }, [isInstructor, isStudent])
+  }, [can, isInstructor, isStudent])
 
   const selectedCourse = useMemo(
     () => courses.find((course) => course._id === courseId) || null,
     [courses, courseId],
   )
   const configuredProvider = providers.find((item) => item.id === provider)
+  const providerAvailable = can('ai.providers.read') ? Boolean(configuredProvider?.available) : true
 
   const startNewChat = () => {
     setConversationId('')
@@ -216,7 +223,7 @@ function AIStudio() {
   const requiresCourse = isStudent && action !== 'recommendations'
   const showCourseContext = requiresCourse || (isInstructor && action === 'instructor_draft')
   const requiresMessage = ['tutor', 'admin_assistant', 'platform_assistant'].includes(action)
-  const canSubmit = !loadingSetup && !loading && Boolean(configuredProvider?.available) &&
+  const canSubmit = !loadingSetup && !loading && providerAvailable &&
     (!requiresCourse || Boolean(courseId)) &&
     (action !== 'summary' || Boolean(lessonId)) &&
     (!requiresMessage || Boolean(message.trim())) &&
@@ -261,17 +268,23 @@ function AIStudio() {
                     className="select"
                     id="ai-provider"
                     value={provider}
+                    disabled={!can('ai.providers.read')}
                     onChange={(event) => setProvider(event.target.value)}
                   >
-                    {providers.map((item) => (
+                    {providers.length ? providers.map((item) => (
                       <option key={item.id} value={item.id} disabled={!item.available}>
                         {item.name}{item.available ? '' : ' — not configured'}
                       </option>
-                    ))}
+                    )) : <option value={provider}>Selected provider</option>}
                   </select>
                 </div>
 
-                {!configuredProvider?.available && (
+                {!can('ai.providers.read') && (
+                  <p className="ai-note" role="status">
+                    Provider selection is disabled. AI requests will use the selected provider and may report an error if it is unavailable.
+                  </p>
+                )}
+                {can('ai.providers.read') && !configuredProvider?.available && (
                   <p className="ai-note">
                     This provider is not configured yet. Ask your administrator to add its backend credentials.
                   </p>
@@ -423,7 +436,7 @@ function AIStudio() {
                 </p>
               </form>
 
-              <aside className="card ai-history">
+              {can('ai.conversations.read') ? <aside className="card ai-history">
                 <div className="ai-history-heading">
                   <div><p className="eyebrow">Private history</p><h2>Conversations</h2></div>
                   <button className="btn btn-secondary" type="button" onClick={startNewChat}>New chat</button>
@@ -451,6 +464,7 @@ function AIStudio() {
                         type="button"
                         aria-label={`Delete ${item.title}`}
                         onClick={(event) => deleteConversation(event, item)}
+                        hidden={!can('ai.conversations.delete')}
                       >Delete</button>
                     </div>
                   ))}
@@ -463,7 +477,7 @@ function AIStudio() {
                     onClick={loadOlderHistory}
                   >{loadingMoreHistory ? 'Loading...' : 'Load older conversations'}</button>
                 )}
-              </aside>
+              </aside> : <aside className="card ai-history"><p className="muted">Conversation history is disabled for your account.</p></aside>}
 
               <section className="card ai-result" aria-live="polite">
                 <div>

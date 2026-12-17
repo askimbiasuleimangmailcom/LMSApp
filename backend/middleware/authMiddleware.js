@@ -1,5 +1,7 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { hasPermission } = require('../services/permissionService');
+const { permissionByKey } = require('../utils/permissionCatalog');
 
 const protect = async (req, res, next) => {
   try {
@@ -39,6 +41,7 @@ const protect = async (req, res, next) => {
 
 const authorize = (...roles) => (req, res, next) => {
   const allowed = req.user && (
+    req.user.role === 'superadmin' ||
     roles.includes(req.user.role) ||
     (roles.includes('admin') && req.user.role === 'superadmin') ||
     (roles.includes('instructor') && ['admin', 'superadmin'].includes(req.user.role))
@@ -49,4 +52,20 @@ const authorize = (...roles) => (req, res, next) => {
   next();
 };
 
-module.exports = { protect, authorize };
+const requirePermission = (permission) => {
+  if (!permissionByKey.has(permission)) {
+    throw new Error(`Unknown permission middleware key: ${permission}`);
+  }
+  return async (req, res, next) => {
+    try {
+      const user = req.user || req.twoFactorUser;
+      if (!user) return res.status(401).json({ message: 'Not authorized' });
+      if (await hasPermission(user, permission)) return next();
+      return res.status(403).json({ message: 'This action is disabled for your role or account' });
+    } catch (error) {
+      return next(error);
+    }
+  };
+};
+
+module.exports = { protect, authorize, requirePermission };

@@ -8,7 +8,7 @@ const {
   startPayment,
   stkCallback,
 } = require('../controllers/paymentController');
-const { protect, authorize } = require('../middleware/authMiddleware');
+const { protect, authorize, requirePermission } = require('../middleware/authMiddleware');
 
 const router = express.Router();
 const paymentLimit = rateLimit({
@@ -29,8 +29,8 @@ router.post('/callback/stk', callbackLimit, stkCallback);
 router.post('/callback/c2b-validation', callbackLimit, c2bValidation);
 router.post('/callback/c2b-confirmation', callbackLimit, c2bConfirmation);
 
-router.post('/', protect, authorize('student'), paymentLimit, startPayment);
-router.get('/course/:courseId', protect, authorize('student'), getCoursePaymentStatus);
-router.get('/:paymentId', protect, authorize('student'), getPaymentStatus);
+router.post('/', protect, authorize('student'), requirePermission('payments.create'), paymentLimit, startPayment);
+router.get('/course/:courseId', protect, authorize('student'), requirePermission('payments.status.read'), getCoursePaymentStatus);
+router.get('/:paymentId', protect, authorize('student'), requirePermission('payments.status.read'), getPaymentStatus);
 
 module.exports = router;
