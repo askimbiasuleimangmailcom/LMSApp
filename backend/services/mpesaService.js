@@ -1,4 +1,4 @@
-const { timingSafeEqual } = require('node:crypto');
+const { createHash, timingSafeEqual } = require('node:crypto');
 
 const API_BASES = {
   sandbox: 'https://sandbox.safaricom.co.ke',
@@ -7,6 +7,7 @@ const API_BASES = {
 
 let cachedToken = '';
 let tokenExpiresAt = 0;
+let cachedTokenConfiguration = '';
 
 const getApiBase = () => {
   const environment = process.env.MPESA_ENV || 'sandbox';
@@ -82,9 +83,20 @@ const readJsonResponse = async (response) => {
   return data;
 };
 
-const getAccessToken = async () => {
-  assertCredentials();
-  if (cachedToken && tokenExpiresAt > Date.now() + 30000) return cachedToken;
+const getAccessToken = async (requiresPasskey = false) => {
+  assertCredentials(requiresPasskey);
+  const configurationKey = createHash('sha256')
+    .update([
+      process.env.MPESA_ENV || 'sandbox',
+      process.env.MPESA_CONSUMER_KEY,
+      process.env.MPESA_CONSUMER_SECRET,
+    ].join('\0'))
+    .digest('hex');
+  if (
+    cachedToken &&
+    cachedTokenConfiguration === configurationKey &&
+    tokenExpiresAt > Date.now() + 30000
+  ) return cachedToken;
 
   const credentials = Buffer.from(
     `${process.env.MPESA_CONSUMER_KEY}:${process.env.MPESA_CONSUMER_SECRET}`
@@ -99,12 +111,13 @@ const getAccessToken = async () => {
   const data = await readJsonResponse(response);
   if (!data.access_token) throw new Error('M-PESA did not return an access token');
   cachedToken = data.access_token;
+  cachedTokenConfiguration = configurationKey;
   tokenExpiresAt = Date.now() + (Number(data.expires_in) || 3600) * 1000;
   return cachedToken;
 };
 
-const postJson = async (path, body) => {
-  const token = await getAccessToken();
+const postJson = async (path, body, requiresPasskey = false) => {
+  const token = await getAccessToken(requiresPasskey);
   const response = await fetch(`${getApiBase()}${path}`, {
     method: 'POST',
     headers: {
@@ -154,7 +167,7 @@ const startStkPush = async ({ phoneNumber, amountKes, reference, description }) 
     CallBackURL: getCallbackUrls().stk,
     AccountReference: reference,
     TransactionDesc: description.slice(0, 13),
-  });
+  }, true);
 
   if (String(response.ResponseCode) !== '0' ||
       !response.CheckoutRequestID ||

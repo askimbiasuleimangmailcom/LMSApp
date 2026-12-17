@@ -4,6 +4,7 @@ const AdminAuditLog = require('../models/AdminAuditLog');
 const hasCourseAccess = require('../utils/courseAccess');
 const { removeCourseLearningData } = require('../services/learningToolsCleanup');
 const { storeCourseThumbnail } = require('../services/courseThumbnailService');
+const { getRichTextPlainText, sanitizeRichText } = require('../services/richTextService');
 
 const isValidId = (id) => /^[0-9a-fA-F]{24}$/.test(id);
 const isPlatformAdmin = (user) => ['admin', 'superadmin'].includes(user.role);
@@ -56,6 +57,11 @@ const createCourse = async (req, res, next) => {
     if (!title || !description) {
       return res.status(400).json({ message: 'Title and description are required' });
     }
+    const safeDescription = sanitizeRichText(description);
+    const descriptionLength = getRichTextPlainText(safeDescription).trim().length;
+    if (descriptionLength < 10 || descriptionLength > 3000) {
+      return res.status(400).json({ message: 'Course description must be between 10 and 3,000 characters' });
+    }
     const accessSettingsError = getCourseAccessSettingsError({
       accessType,
       priceKes: accessType === 'free' ? 0 : priceKes,
@@ -65,7 +71,7 @@ const createCourse = async (req, res, next) => {
 
     const course = await Course.create({
       title,
-      description,
+      description: safeDescription,
       thumbnail,
       thumbnailOrientation,
       status,
@@ -115,7 +121,10 @@ const getAllCourses = async (req, res, next) => {
     ]);
 
     res.status(200).json({
-      courses,
+      courses: courses.map((course) => ({
+        ...course.toObject(),
+        description: sanitizeRichText(course.description),
+      })),
       pagination: { page, limit, total, pages: Math.ceil(total / limit) },
     });
   } catch (error) {
@@ -160,6 +169,10 @@ const getCourseById = async (req, res, next) => {
       }
     }
 
+    course.description = sanitizeRichText(course.description);
+    course.lessons.forEach((lesson) => {
+      lesson.content = sanitizeRichText(lesson.content);
+    });
     res.status(200).json({ course });
   } catch (error) {
     next(error);
@@ -197,12 +210,22 @@ const updateCourse = async (req, res, next) => {
 
     const allowedFields = [
       'title',
-      'description',
       'thumbnail',
       'thumbnailOrientation',
       'status',
     ];
     const changedFields = [];
+    if (req.body.description !== undefined) {
+      const description = sanitizeRichText(req.body.description);
+      const descriptionLength = getRichTextPlainText(description).trim().length;
+      if (descriptionLength < 10 || descriptionLength > 3000) {
+        return res.status(400).json({ message: 'Course description must be between 10 and 3,000 characters' });
+      }
+      if (course.description !== description) {
+        course.description = description;
+        changedFields.push('description');
+      }
+    }
     allowedFields.forEach((field) => {
       if (req.body[field] !== undefined && course[field] !== req.body[field]) {
         course[field] = req.body[field];
@@ -322,7 +345,7 @@ const addLesson = async (req, res, next) => {
     course.lessons.push({
       title: title.trim(),
       videoUrl,
-      content,
+      content: sanitizeRichText(content),
       duration,
       order: course.lessons.length,
       chapterTitle,
@@ -367,7 +390,9 @@ const editLesson = async (req, res, next) => {
       'keyTakeaways',
     ];
     allowedFields.forEach((field) => {
-      if (req.body[field] !== undefined) lesson[field] = req.body[field];
+      if (req.body[field] !== undefined) {
+        lesson[field] = field === 'content' ? sanitizeRichText(req.body[field]) : req.body[field];
+      }
     });
 
     await course.save();

@@ -11,6 +11,7 @@ const {
   removeLearningFile,
   storeLearningFile,
 } = require('../services/learningFileService');
+const { getRichTextPlainText, sanitizeRichText } = require('../services/richTextService');
 
 const isValidId = (id) => typeof id === 'string' && /^[0-9a-fA-F]{24}$/.test(id);
 const isInstructor = (user) => user.role === 'instructor';
@@ -74,6 +75,7 @@ const listAssignments = async (req, res, next) => {
       return res.status(200).json({
         assignments: assignments.map((item) => ({
           ...item,
+          instructions: sanitizeRichText(item.instructions),
           submission: byAssignment.get(String(item._id)) || null,
         })),
       });
@@ -93,6 +95,7 @@ const listAssignments = async (req, res, next) => {
     return res.status(200).json({
       assignments: assignments.map((item) => ({
         ...item,
+        instructions: sanitizeRichText(item.instructions),
         submissions: byAssignment.get(String(item._id)) || [],
       })),
     });
@@ -114,7 +117,9 @@ const createAssignment = async (req, res, next) => {
     if (typeof title !== 'string' || !title.trim() || title.trim().length > 150) {
       return res.status(400).json({ message: 'Assignment title is required and must be 150 characters or fewer' });
     }
-    if (typeof instructions !== 'string' || !instructions.trim() || instructions.trim().length > 5000) {
+    const safeInstructions = sanitizeRichText(instructions);
+    const instructionLength = getRichTextPlainText(safeInstructions).trim().length;
+    if (typeof instructions !== 'string' || instructionLength < 1 || instructionLength > 5000) {
       return res.status(400).json({ message: 'Assignment instructions are required and must be 5,000 characters or fewer' });
     }
     if (!dueAt || Number.isNaN(parsedDate.getTime())) {
@@ -128,7 +133,7 @@ const createAssignment = async (req, res, next) => {
       course: course._id,
       instructor: course.instructor,
       title: title.trim(),
-      instructions: instructions.trim(),
+      instructions: safeInstructions,
       dueAt: parsedDate,
       maxPoints: parsedPoints,
     });
@@ -154,10 +159,12 @@ const updateAssignment = async (req, res, next) => {
       assignment.title = title.trim();
     }
     if (instructions !== undefined) {
-      if (typeof instructions !== 'string' || !instructions.trim() || instructions.trim().length > 5000) {
+      const safeInstructions = sanitizeRichText(instructions);
+      const instructionLength = getRichTextPlainText(safeInstructions).trim().length;
+      if (typeof instructions !== 'string' || instructionLength < 1 || instructionLength > 5000) {
         return res.status(400).json({ message: 'Assignment instructions are required and must be 5,000 characters or fewer' });
       }
-      assignment.instructions = instructions.trim();
+      assignment.instructions = safeInstructions;
     }
     if (dueAt !== undefined) {
       const parsedDate = new Date(dueAt);
@@ -581,6 +588,7 @@ const listResources = async (req, res, next) => {
     return res.status(200).json({
       resources: resources.map((resource) => ({
         ...resource,
+        description: sanitizeRichText(resource.description),
         downloadUrl: resource.type === 'file'
           ? `/learning-tools/resources/${resource._id}/download`
           : '',
@@ -605,7 +613,8 @@ const createResource = async (req, res, next) => {
     if (typeof title !== 'string' || !title.trim() || title.trim().length > 150) {
       return res.status(400).json({ message: 'Resource title is required and must be 150 characters or fewer' });
     }
-    if (typeof description !== 'string' || description.length > 2000) {
+    const safeDescription = sanitizeRichText(description);
+    if (typeof description !== 'string' || getRichTextPlainText(safeDescription).length > 2000) {
       return res.status(400).json({ message: 'Resource description must be 2,000 characters or fewer' });
     }
     if (!['file', 'link'].includes(type)) {
@@ -632,7 +641,7 @@ const createResource = async (req, res, next) => {
       course: course._id,
       instructor: course.instructor,
       title: title.trim(),
-      description: description.trim(),
+      description: safeDescription,
       type,
       url: safeUrl,
       file: storedFile
@@ -676,10 +685,11 @@ const updateResource = async (req, res, next) => {
       resource.title = title.trim();
     }
     if (description !== undefined) {
-      if (typeof description !== 'string' || description.length > 2000) {
+      const safeDescription = sanitizeRichText(description);
+      if (typeof description !== 'string' || getRichTextPlainText(safeDescription).length > 2000) {
         return res.status(400).json({ message: 'Resource description must be 2,000 characters or fewer' });
       }
-      resource.description = description.trim();
+      resource.description = safeDescription;
     }
     if (!['file', 'link'].includes(type)) {
       return res.status(400).json({ message: 'Choose a PDF file or an external link' });

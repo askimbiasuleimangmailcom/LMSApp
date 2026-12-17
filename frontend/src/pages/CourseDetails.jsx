@@ -6,6 +6,7 @@ import CourseThumbnail from '../components/CourseThumbnail.jsx'
 import CourseAccessBadge from '../components/CourseAccessBadge.jsx'
 import { useAuth } from '../context/useAuth.js'
 import UserAvatar from '../components/UserAvatar.jsx'
+import RichTextContent from '../components/RichTextContent.jsx'
 
 function CourseDetails() {
   const { id } = useParams()
@@ -171,7 +172,7 @@ function CourseDetails() {
       <main className="page detail-page">
         <div className="container">
           <div className="detail-hero card">
-            <div className="detail-copy"><p className="eyebrow">{course.status === 'archived' ? 'Archived course' : 'Featured course'}</p><h1>{course.title}</h1><p>{course.description}</p><div className="detail-meta">{course.instructor && <span>Instructor: <strong>{course.instructor.name}</strong></span>}<span>{lessonCount} lessons</span><span>{durationLabel}</span></div></div>
+            <div className="detail-copy"><p className="eyebrow">{course.status === 'archived' ? 'Archived course' : 'Featured course'}</p><h1>{course.title}</h1><RichTextContent content={course.description} /><div className="detail-meta">{course.instructor && <span>Instructor: <strong>{course.instructor.name}</strong></span>}<span>{lessonCount} lessons</span><span>{durationLabel}</span></div></div>
             {course.thumbnail ? <CourseThumbnail thumbnail={course.thumbnail} orientation={course.thumbnailOrientation} alt="" /> : <div className="detail-cover-fallback">LMS</div>}
           </div>
           <div className="detail-content">
@@ -179,7 +180,7 @@ function CourseDetails() {
               <section className="card detail-section">
                 <p className="eyebrow">What you will learn</p>
                 <h2>Course overview</h2>
-                <p className="detail-description">{course.description}</p>
+                <RichTextContent className="detail-description" content={course.description} />
                 <div className="outcome-grid">
                   {learningOutcomes.map((outcome) => (
                     <div className="outcome-item" key={outcome}>
@@ -214,7 +215,7 @@ function CourseDetails() {
                                 <div><strong>{lesson.title}</strong>{lesson.subchapterTitle && <small>{lesson.subchapterTitle}</small>}</div>
                                 {lesson.duration > 0 && <span className="lesson-duration">{lesson.duration} min</span>}
                               </div>
-                              {lesson.content && <p className="subchapter-content">{lesson.content}</p>}
+                              {lesson.content && <RichTextContent className="subchapter-content" content={lesson.content} />}
                               {lesson.objectives?.length > 0 && (
                                 <div className="subchapter-details">
                                   <div><h3>Learning objectives</h3><ul>{lesson.objectives.map((objective) => <li key={objective}>{objective}</li>)}</ul></div>

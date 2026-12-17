@@ -46,6 +46,30 @@ test('course creators can choose paid access when creating a course', async (t) 
   assert.equal(created.subscriptionDays, 60);
 });
 
+test('course descriptions keep formatting and remove unsafe HTML', async (t) => {
+  const originalCreate = Course.create;
+  let created;
+  const course = { populate: async () => course };
+  Course.create = async (data) => {
+    created = data;
+    return course;
+  };
+  t.after(() => { Course.create = originalCreate; });
+
+  const res = response();
+  await createCourse({
+    user: { _id: '0123456789abcdef01234567' },
+    body: {
+      title: 'Formatted course',
+      description: '<p>A sufficiently long <strong>formatted</strong> description.</p><script>bad()</script>',
+    },
+  }, res, (error) => { throw error; });
+
+  assert.equal(res.statusCode, 201);
+  assert.match(created.description, /<strong>formatted<\/strong>/);
+  assert.doesNotMatch(created.description, /<script|bad\(\)/i);
+});
+
 test('course owners can edit access, price, term, and publication status', async (t) => {
   const originalFindById = Course.findById;
   const course = {

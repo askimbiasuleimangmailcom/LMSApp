@@ -14,7 +14,7 @@ const assignmentSchema = new mongoose.Schema(
       required: true,
     },
     title: { type: String, required: true, trim: true, maxlength: 150 },
-    instructions: { type: String, required: true, trim: true, maxlength: 5000 },
+    instructions: { type: String, required: true, trim: true, maxlength: 250000 },
     dueAt: { type: Date, required: true },
     maxPoints: { type: Number, required: true, min: 1, max: 10000, default: 100 },
   },

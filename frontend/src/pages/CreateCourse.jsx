@@ -4,6 +4,7 @@ import api from '../services/api.js'
 import Navbar from '../components/Navbar.jsx'
 import LessonManager from '../components/LessonManager.jsx'
 import CourseThumbnail from '../components/CourseThumbnail.jsx'
+import RichTextEditor from '../components/RichTextEditor.jsx'
 import { useAuth } from '../context/useAuth.js'
 
 function CreateCourse() {
@@ -143,7 +144,15 @@ function CreateCourse() {
             {notice && <p className="admin-notice" role="status">{notice}</p>}
             <form className="course-form" onSubmit={submit}>
               <div className="field"><label htmlFor="course-title">Course title</label><input id="course-title" className="input" required minLength="3" placeholder="e.g. Introduction to Product Design" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} /></div>
-              <div className="field"><label htmlFor="course-description">Description</label><textarea id="course-description" className="textarea" required minLength="10" placeholder="Describe what students will learn..." value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></div>
+              <div className="field">
+                <RichTextEditor
+                  label="Description"
+                  value={form.description}
+                  onChange={(description) => setForm((current) => ({ ...current, description }))}
+                  maxLength={3000}
+                  required
+                />
+              </div>
               <div className="course-settings-grid">
                 <div className="field">
                   <label htmlFor="course-status">Publication</label>

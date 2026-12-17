@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import api from '../services/api.js'
 import Navbar from '../components/Navbar.jsx'
 import CourseAccessBadge from '../components/CourseAccessBadge.jsx'
+import RichTextEditor from '../components/RichTextEditor.jsx'
 import { useAuth } from '../context/useAuth.js'
 import UserAvatar from '../components/UserAvatar.jsx'
 import AdminPermissionsPanel from '../components/AdminPermissionsPanel.jsx'
@@ -595,7 +596,7 @@ function CoursesPanel() {
                 </div>
                 <div className="admin-course-form">
                   <label className="field"><span>Title</span><input className="input" maxLength="150" value={draft.title} onChange={(event) => updateDraft(course, 'title', event.target.value)} /></label>
-                  <label className="field"><span>Description</span><textarea className="textarea" maxLength="3000" value={draft.description} onChange={(event) => updateDraft(course, 'description', event.target.value)} /></label>
+                  <div className="field"><RichTextEditor label="Description" value={draft.description} onChange={(description) => updateDraft(course, 'description', description)} maxLength={3000} /></div>
                   <label className="field"><span>Thumbnail URL</span><input className="input" type="url" value={draft.thumbnail} onChange={(event) => updateDraft(course, 'thumbnail', event.target.value)} /></label>
                   <label className="field"><span>Thumbnail layout</span><select className="select" value={draft.thumbnailOrientation} onChange={(event) => updateDraft(course, 'thumbnailOrientation', event.target.value)}><option value="auto">Auto-detect image shape</option><option value="landscape">Landscape</option><option value="portrait">Portrait</option></select></label>
                   <label className="field"><span>Publication</span><select className="select" value={draft.status} onChange={(event) => updateDraft(course, 'status', event.target.value)}><option value="published">Published</option><option value="archived">Archived</option></select></label>

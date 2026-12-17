@@ -3,6 +3,8 @@ import { useParams } from 'react-router-dom'
 import api from '../services/api.js'
 import Navbar from '../components/Navbar.jsx'
 import { useAuth } from '../context/useAuth.js'
+import RichTextEditor from '../components/RichTextEditor.jsx'
+import RichTextContent from '../components/RichTextContent.jsx'
 
 const sections = {
   assignments: { label: 'Assignments', endpoint: '/learning-tools/assignments', key: 'assignments' },
@@ -330,7 +332,7 @@ function LMSWorkspace() {
                       <form className="lms-form" onSubmit={createAssignment}>
                         <h2>Create assignment</h2>
                         <label className="field"><span>Title</span><input className="input" name="title" maxLength="150" required /></label>
-                        <label className="field"><span>Instructions</span><textarea className="textarea" name="instructions" maxLength="5000" required /></label>
+                        <RichTextEditor name="instructions" label="Instructions" maxLength={5000} required />
                         <label className="field"><span>Due date</span><input className="input" name="dueAt" type="datetime-local" required /></label>
                         <label className="field"><span>Maximum points</span><input className="input" name="maxPoints" type="number" min="1" max="10000" defaultValue="100" required /></label>
                         <button className="btn btn-primary" type="submit">Create assignment</button>
@@ -340,7 +342,7 @@ function LMSWorkspace() {
                       {items.map((assignment) => (
                         <article className="card lms-item" key={assignment._id}>
                           <h2>{assignment.title}</h2>
-                          <p>{assignment.instructions}</p>
+                          <RichTextContent content={assignment.instructions} />
                           <p className="muted">Due {formatDate(assignment.dueAt)} · {assignment.maxPoints} points</p>
                           {canManage && (can('learning.assignments.update') || can('learning.assignments.delete')) && (
                             <div className="lms-action-row">
@@ -354,7 +356,7 @@ function LMSWorkspace() {
                             <form className="lms-form" onSubmit={(event) => updateAssignment(event, assignment._id)}>
                               <h3>Edit assignment</h3>
                               <label className="field"><span>Title</span><input className="input" name="title" maxLength="150" defaultValue={assignment.title} required /></label>
-                              <label className="field"><span>Instructions</span><textarea className="textarea" name="instructions" maxLength="5000" defaultValue={assignment.instructions} required /></label>
+                              <RichTextEditor key={assignment._id} name="instructions" label="Instructions" maxLength={5000} defaultValue={assignment.instructions} required />
                               <label className="field"><span>Due date</span><input className="input" name="dueAt" type="datetime-local" defaultValue={toDateTimeInput(assignment.dueAt)} required /></label>
                               <label className="field"><span>Maximum points</span><input className="input" name="maxPoints" type="number" min="1" max="10000" defaultValue={assignment.maxPoints} required /></label>
                               <button className="btn btn-primary" type="submit">Save assignment</button>
@@ -533,7 +535,7 @@ function LMSWorkspace() {
                       <form className="lms-form" onSubmit={createResource}>
                         <h2>Add course resource</h2>
                         <label className="field"><span>Title</span><input className="input" name="title" maxLength="150" required /></label>
-                        <label className="field"><span>Description</span><textarea className="textarea" name="description" maxLength="2000" /></label>
+                        <RichTextEditor name="description" label="Description" maxLength={2000} />
                         <label className="field"><span>Resource type</span><select className="select" value={resourceType} onChange={(event) => setResourceType(event.target.value)}><option value="file">PDF file</option><option value="link">External link</option></select></label>
                         {resourceType === 'file'
                           ? <label className="field"><span>PDF file (up to 10 MB)</span><input className="input" name="file" type="file" accept="application/pdf,.pdf" required /></label>
@@ -545,7 +547,7 @@ function LMSWorkspace() {
                       {items.map((resource) => (
                         <article className="card lms-item" key={resource._id}>
                           <h2>{resource.title}</h2>
-                          {resource.description && <p>{resource.description}</p>}
+                          {resource.description && <RichTextContent content={resource.description} />}
                           {resource.type === 'file'
                             ? can('learning.resources.download') && <button className="text-button" type="button" onClick={() => downloadFile(resource.downloadUrl, resource.file?.originalName)}>Download {resource.file?.originalName || 'PDF file'}</button>
                             : <a href={resource.url} target="_blank" rel="noreferrer">Open resource link</a>}
@@ -567,7 +569,7 @@ function LMSWorkspace() {
                               {can('learning.resources.update') && editingResourceId === resource._id && (
                                 <form className="lms-form" onSubmit={(event) => updateResource(event, resource._id)}>
                                   <label className="field"><span>Title</span><input className="input" name="title" maxLength="150" defaultValue={resource.title} required /></label>
-                                  <label className="field"><span>Description</span><textarea className="textarea" name="description" maxLength="2000" defaultValue={resource.description} /></label>
+                                  <RichTextEditor key={resource._id} name="description" label="Description" maxLength={2000} defaultValue={resource.description} />
                                   <label className="field"><span>Resource type</span><select className="select" value={editingResourceType} onChange={(event) => setEditingResourceType(event.target.value)}><option value="file">PDF file</option><option value="link">External link</option></select></label>
                                   {editingResourceType === 'file'
                                     ? <label className="field"><span>{resource.type === 'file' ? 'Replace PDF (optional, up to 10 MB)' : 'PDF file (up to 10 MB)'}</span><input className="input" name="file" type="file" accept="application/pdf,.pdf" required={resource.type !== 'file'} /></label>

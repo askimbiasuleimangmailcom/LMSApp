@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
 import CourseAccessBadge from './CourseAccessBadge.jsx'
 import CourseThumbnail from './CourseThumbnail.jsx'
+import RichTextContent from './RichTextContent.jsx'
 import { useAuth } from '../context/useAuth.js'
 
 function CourseCard({ course, onAddToCart, inCart = false, cartFull = false }) {
@@ -22,7 +23,7 @@ function CourseCard({ course, onAddToCart, inCart = false, cartFull = false }) {
       )}
       <div className="course-card-body">
         <h2>{course.title}</h2>
-        <p className="course-description">{course.description}</p>
+        <RichTextContent className="course-description" content={course.description} />
         <div className="course-meta">
           {course.instructor && <span>By {course.instructor.name}</span>}
           <span>{course.lessons?.length || 0} lessons</span>

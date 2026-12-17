@@ -3,11 +3,13 @@ const assert = require('node:assert/strict');
 const Assignment = require('../models/Assignment');
 const AssignmentSubmission = require('../models/AssignmentSubmission');
 const Course = require('../models/Course');
+const CourseResource = require('../models/CourseResource');
 const DiscussionPost = require('../models/DiscussionPost');
 const Enrollment = require('../models/Enrollment');
 const User = require('../models/User');
 const {
   createAssignment,
+  createResource,
   deleteDiscussionPost,
   listAssignments,
   submitAssignment,
@@ -90,6 +92,78 @@ test('admins can create assignments for courses they oversee', async (t) => {
 
   assert.equal(res.statusCode, 201);
   assert.equal(createdAssignment.instructor.toString(), 'course-owner');
+});
+
+test('assignment instructions store safe rich text', async (t) => {
+  const previousFindById = Course.findById;
+  const previousCreate = Assignment.create;
+  let createdAssignment;
+  const course = {
+    _id: '0123456789abcdef01234567',
+    instructor: { toString: () => 'instructor-id' },
+  };
+  Course.findById = () => ({ select: async () => course });
+  Assignment.create = async (input) => {
+    createdAssignment = input;
+    return input;
+  };
+  t.after(() => {
+    Course.findById = previousFindById;
+    Assignment.create = previousCreate;
+  });
+
+  const res = response();
+  await createAssignment({
+    user: { _id: 'instructor-id', role: 'instructor' },
+    body: {
+      courseId: course._id,
+      title: 'Formatted assignment',
+      instructions: '<p>Submit <u>formatted work</u>.</p><script>bad()</script>',
+      dueAt: '2027-01-10T12:00:00.000Z',
+    },
+  }, res, (error) => { throw error; });
+
+  assert.equal(res.statusCode, 201);
+  assert.match(createdAssignment.instructions, /<u>formatted work<\/u>/);
+  assert.doesNotMatch(createdAssignment.instructions, /<script|bad\(\)/i);
+});
+
+test('resource descriptions store safe rich text', async (t) => {
+  const previousFindById = Course.findById;
+  const previousCreate = CourseResource.create;
+  let createdResource;
+  const course = {
+    _id: '0123456789abcdef01234567',
+    instructor: { toString: () => 'instructor-id' },
+  };
+  Course.findById = () => ({ select: async () => course });
+  CourseResource.create = async (input) => {
+    createdResource = input;
+    return {
+      _id: '1123456789abcdef01234567',
+      toObject: () => ({ ...input, _id: '1123456789abcdef01234567' }),
+    };
+  };
+  t.after(() => {
+    Course.findById = previousFindById;
+    CourseResource.create = previousCreate;
+  });
+
+  const res = response();
+  await createResource({
+    user: { _id: 'instructor-id', role: 'instructor' },
+    body: {
+      courseId: course._id,
+      title: 'Formatted resource',
+      description: '<p>Read the <strong>guide</strong>.</p><script>bad()</script>',
+      type: 'link',
+      url: 'https://example.test/guide',
+    },
+  }, res, (error) => { throw error; });
+
+  assert.equal(res.statusCode, 201);
+  assert.match(createdResource.description, /<strong>guide<\/strong>/);
+  assert.doesNotMatch(createdResource.description, /<script|bad\(\)/i);
 });
 
 test('students without active enrollment cannot view course assignments', async (t) => {

@@ -66,7 +66,7 @@ const courseSchema = new mongoose.Schema(
       required: [true, 'Course description is required'],
       trim: true,
       minlength: 10,
-      maxlength: 3000,
+      maxlength: 150000,
     },
     thumbnail: {
       type: String,

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import api from '../services/api.js'
 import { useAuth } from '../context/useAuth.js'
+import RichTextEditor from './RichTextEditor.jsx'
 
 const emptyLesson = {
   title: '',
@@ -186,7 +187,11 @@ function LessonManager({ course, onCourseChange }) {
           </div>
           <div className="field">
             <label htmlFor="lesson-content">Lesson content</label>
-            <textarea id="lesson-content" className="textarea lesson-content-input" name="content" placeholder="Explain the concepts, examples, steps, and practice activities covered in this lesson." value={form.content} onChange={updateField} />
+            <RichTextEditor
+              label="Lesson content"
+              value={form.content}
+              onChange={(content) => setForm((current) => ({ ...current, content }))}
+            />
           </div>
           <div className="lesson-input-row">
             <div className="field">

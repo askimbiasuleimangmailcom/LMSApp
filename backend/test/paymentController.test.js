@@ -206,6 +206,7 @@ test('multi-course checkout snapshots only selected paid courses and totals thei
     '1123456789abcdef01234567',
   ];
   let createdPayment;
+  let paymentCreatedAt;
   Course.find = async () => [
     {
       _id: courseIds[0],
@@ -228,6 +229,7 @@ test('multi-course checkout snapshots only selected paid courses and totals thei
   Payment.findOne = () => ({ sort: async () => null });
   Payment.create = async (values) => {
     createdPayment = values;
+    paymentCreatedAt = Date.now();
     return {
       ...values,
       _id: 'payment-id',
@@ -246,7 +248,6 @@ test('multi-course checkout snapshots only selected paid courses and totals thei
   });
 
   const res = response();
-  const paymentStartedAt = Date.now();
   await startPayment({
     body: { courseIds, method: 'paybill' },
     user: { _id: 'student-id' },
@@ -254,7 +255,7 @@ test('multi-course checkout snapshots only selected paid courses and totals thei
 
   assert.equal(res.statusCode, 201);
   assert.equal(createdPayment.amountKes, 900);
-  const paymentWindowMs = createdPayment.expiresAt.getTime() - paymentStartedAt;
+  const paymentWindowMs = createdPayment.expiresAt.getTime() - paymentCreatedAt;
   assert.ok(paymentWindowMs > 299000 && paymentWindowMs <= 300000);
   assert.deepEqual(createdPayment.lockedCourseIds, courseIds);
   assert.deepEqual(

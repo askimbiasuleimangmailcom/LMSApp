@@ -2,6 +2,7 @@ const User = require('../models/User');
 const Course = require('../models/Course');
 const Enrollment = require('../models/Enrollment');
 const AdminAuditLog = require('../models/AdminAuditLog');
+const { getRichTextPlainText, sanitizeRichText } = require('../services/richTextService');
 const { removeCourseLearningData, removeStudentLearningData } = require('../services/learningToolsCleanup');
 
 const roles = ['student', 'instructor', 'admin', 'superadmin'];
@@ -407,7 +408,10 @@ const listCourses = async (req, res, next) => {
       Course.countDocuments(filter),
     ]);
     res.status(200).json({
-      courses,
+      courses: courses.map((course) => ({
+        ...course.toObject(),
+        description: sanitizeRichText(course.description),
+      })),
       pagination: { page, limit, total, pages: Math.ceil(total / limit) },
     });
   } catch (error) {
@@ -423,7 +427,7 @@ const updateCourse = async (req, res, next) => {
 
     const course = await Course.findById(courseId);
     if (!course) return res.status(404).json({ message: 'Course not found' });
-    const allowedFields = ['title', 'description', 'thumbnail', 'thumbnailOrientation', 'status'];
+    const allowedFields = ['title', 'thumbnail', 'thumbnailOrientation', 'status'];
     const accessType = req.body.accessType !== undefined ? req.body.accessType : course.accessType;
     const priceKes = accessType === 'free'
       ? 0
@@ -444,6 +448,17 @@ const updateCourse = async (req, res, next) => {
       return res.status(400).json({ message: 'Subscription term must be 1 to 3,650 whole days' });
     }
     const changes = [];
+    if (req.body.description !== undefined) {
+      const description = sanitizeRichText(req.body.description);
+      const descriptionLength = getRichTextPlainText(description).trim().length;
+      if (descriptionLength < 10 || descriptionLength > 3000) {
+        return res.status(400).json({ message: 'Course description must be between 10 and 3,000 characters' });
+      }
+      if (course.description !== description) {
+        course.description = description;
+        changes.push('description');
+      }
+    }
     for (const field of allowedFields) {
       if (req.body[field] === undefined || course[field] === req.body[field]) continue;
       course[field] = req.body[field];
