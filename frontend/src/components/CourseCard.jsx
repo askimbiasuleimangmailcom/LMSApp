@@ -6,6 +6,7 @@ import { useAuth } from '../context/useAuth.js'
 function CourseCard({ course, onAddToCart, inCart = false, cartFull = false }) {
   const { can } = useAuth()
   const isPaidCourse = ['one_time', 'subscription'].includes(course.accessType)
+  const canAddToCart = isPaidCourse && onAddToCart && can('payments.create')
 
   return (
     <article className="card course-card">
@@ -36,11 +37,11 @@ function CourseCard({ course, onAddToCart, inCart = false, cartFull = false }) {
               : 'Lifetime access'}
           </p>
         )}
-        <div className="course-card-actions">
+        <div className={`course-card-actions${canAddToCart ? '' : ' course-card-actions--single'}`}>
           <Link className="course-link course-card-view-link" to={`/courses/${course._id}`}>
             View course <span aria-hidden="true">→</span>
           </Link>
-          {isPaidCourse && onAddToCart && can('payments.create') && (
+          {canAddToCart && (
             <button
               className="btn btn-secondary course-cart-button"
               type="button"
