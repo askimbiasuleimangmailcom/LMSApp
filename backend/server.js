@@ -16,10 +16,12 @@ const learningToolsRoutes = require('./routes/learningToolsRoutes');
 const announcementRoutes = require('./routes/announcementRoutes');
 const brandingRoutes = require('./routes/brandingRoutes');
 const { stopCopilotClient } = require('./controllers/aiController');
+const { seedActiveSuperAdmin } = require('./scripts/seed');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 const isProduction = process.env.NODE_ENV === 'production';
+const isRender = process.env.RENDER === 'true' || Boolean(process.env.RENDER_SERVICE_ID);
 const localClientOrigins = [
   'http://localhost:5173',
   'http://127.0.0.1:5173',
@@ -49,7 +51,23 @@ if (isProduction && !configuredClientOrigins.length) {
   console.warn('No CLIENT_URL or CLIENT_URLS configured; only local development origins are allowed.');
 }
 
-connectDB();
+connectDB()
+  .then(async () => {
+    if (!isProduction || !isRender) return;
+    try {
+      const result = await seedActiveSuperAdmin();
+      console.log(
+        `Automatic sample course seed complete: ${result.inserted} inserted, ` +
+        `${result.reassigned} legacy courses assigned to the Super Admin, ` +
+        `${result.unchanged} existing courses left unchanged.`
+      );
+    } catch (error) {
+      console.error(`Automatic sample course seeding failed: ${error.message}`);
+    }
+  })
+  .catch((error) => {
+    console.error(`Database startup hook failed: ${error.message}`);
+  });
 
 app.use(helmet({
   contentSecurityPolicy: {

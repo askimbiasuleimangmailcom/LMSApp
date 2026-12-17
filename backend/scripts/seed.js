@@ -131,21 +131,25 @@ async function seedCourses(superAdmin) {
   return { inserted, reassigned, unchanged };
 }
 
+async function seedActiveSuperAdmin() {
+  const superAdmin = await User.findOne({
+    role: 'superadmin',
+    isActive: { $ne: false },
+  }).sort({ createdAt: 1 });
+  if (!superAdmin) {
+    throw new Error('Create and activate a Super Admin account before seeding sample courses');
+  }
+
+  return seedCourses(superAdmin);
+}
+
 async function seed() {
   if (!process.env.MONGO_URI) throw new Error('MONGO_URI is not configured');
 
   try {
     await mongoose.connect(process.env.MONGO_URI);
     console.log(`Seeding MongoDB: ${mongoose.connection.host}`);
-    const superAdmin = await User.findOne({
-      role: 'superadmin',
-      isActive: { $ne: false },
-    }).sort({ createdAt: 1 });
-    if (!superAdmin) {
-      throw new Error('Create and activate a Super Admin account before seeding sample courses');
-    }
-
-    const result = await seedCourses(superAdmin);
+    const result = await seedActiveSuperAdmin();
     console.log(
       `Seed complete: ${result.inserted} courses inserted, ` +
       `${result.reassigned} legacy sample courses assigned to the Super Admin, ` +
@@ -163,4 +167,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { seed, seedCourses };
+module.exports = { seed, seedActiveSuperAdmin, seedCourses };

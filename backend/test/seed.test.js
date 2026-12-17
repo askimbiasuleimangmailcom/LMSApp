@@ -1,7 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Course = require('../models/Course');
-const { seedCourses } = require('../scripts/seed');
+const User = require('../models/User');
+const { seedActiveSuperAdmin, seedCourses } = require('../scripts/seed');
 
 test('sample seeding assigns new and legacy courses without overwriting existing content', async (t) => {
   const originalFindOne = Course.findOne;
@@ -48,4 +49,31 @@ test('sample seeding assigns new and legacy courses without overwriting existing
   assert.equal(userOwnedCourse.saved, false);
   assert.equal(created.length, 2);
   assert.ok(created.every((course) => course.instructor === superAdmin._id));
+});
+
+test('automatic seeding selects an active Super Admin account', async (t) => {
+  const originalFindOneUser = User.findOne;
+  const originalFindOneCourse = Course.findOne;
+  const originalCreateCourse = Course.create;
+  const superAdmin = { _id: 'active-super-admin' };
+  const inserted = [];
+  let userFilter;
+
+  User.findOne = (filter) => {
+    userFilter = filter;
+    return { sort: async () => superAdmin };
+  };
+  Course.findOne = () => ({ populate: async () => null });
+  Course.create = async (course) => { inserted.push(course); };
+  t.after(() => {
+    User.findOne = originalFindOneUser;
+    Course.findOne = originalFindOneCourse;
+    Course.create = originalCreateCourse;
+  });
+
+  const result = await seedActiveSuperAdmin();
+
+  assert.deepEqual(userFilter, { role: 'superadmin', isActive: { $ne: false } });
+  assert.equal(result.inserted, 4);
+  assert.ok(inserted.every((course) => course.instructor === superAdmin._id));
 });

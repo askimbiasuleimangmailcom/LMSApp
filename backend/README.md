@@ -163,23 +163,16 @@ Render backend database; Vercel serves the frontend and does not store or seed
 course records.
 
 The four sample course definitions are versioned in `backend/scripts/seed.js`.
-To add them to the deployed Render database, deploy the code first, then open
-the backend service's **Shell** in Render and run this command from the backend
-service directory:
-
-```sh
-npm run seed
-```
-
-Run this manually once after deploying the seed script; it is deliberately not
-part of the deployment or startup command. It adds missing sample courses
-under the earliest active Super Admin account. It only reassigns matching
-legacy sample courses still owned by the old demo instructors (or with no
-owner); it does not overwrite existing course details or change courses owned
-by other accounts. It does not create demo users or passwords. Ensure an active
-Super Admin account already exists before running it. The script reports its
-insertions, legacy reassignments, and unchanged courses, and can be safely
-rerun if necessary.
+After Render deploys a pushed commit, the production backend automatically runs
+the idempotent seed after connecting to MongoDB; no Render Shell command is
+needed. Each startup adds missing sample courses under the earliest active
+Super Admin account and only reassigns matching legacy samples still owned by
+the old demo instructors (or with no owner). It never overwrites existing course
+details or changes courses owned by other accounts, and it does not create demo
+users or passwords. Once the samples are present and attributed correctly,
+later starts make no course changes. An active Super Admin must exist when the
+backend starts; otherwise it logs the seeding error and continues serving the
+API.
 
 ## Account profiles
 
