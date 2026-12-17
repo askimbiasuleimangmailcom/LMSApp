@@ -1,7 +1,6 @@
 import { Link } from 'react-router-dom'
 import CourseAccessBadge from './CourseAccessBadge.jsx'
 import CourseThumbnail from './CourseThumbnail.jsx'
-import RichTextContent from './RichTextContent.jsx'
 import { useAuth } from '../context/useAuth.js'
 
 function CourseCard({ course, onAddToCart, inCart = false, cartFull = false }) {
@@ -22,13 +21,14 @@ function CourseCard({ course, onAddToCart, inCart = false, cartFull = false }) {
         </Link>
       )}
       <div className="course-card-body">
-        <h2>{course.title}</h2>
-        <RichTextContent className="course-description" content={course.description} />
+        <div className="course-card-heading">
+          <h2>{course.title}</h2>
+          <CourseAccessBadge course={course} />
+        </div>
         <div className="course-meta">
           {course.instructor && <span>By {course.instructor.name}</span>}
           <span>{course.lessons?.length || 0} lessons</span>
         </div>
-        <CourseAccessBadge course={course} />
         {isPaidCourse && (
           <p className="course-price">
             KES {course.priceKes?.toLocaleString()} · {course.accessType === 'subscription'
@@ -36,17 +36,21 @@ function CourseCard({ course, onAddToCart, inCart = false, cartFull = false }) {
               : 'Lifetime access'}
           </p>
         )}
-        <Link className="course-link" to={`/courses/${course._id}`}>View course <span aria-hidden="true">→</span></Link>
-        {isPaidCourse && onAddToCart && can('payments.create') && (
-          <button
-            className="btn btn-secondary course-cart-button"
-            type="button"
-            disabled={inCart || cartFull}
-            onClick={() => onAddToCart(course)}
-          >
-            {inCart ? 'Added to cart' : cartFull ? 'Cart is full' : 'Add to cart'}
-          </button>
-        )}
+        <div className="course-card-actions">
+          <Link className="course-link course-card-view-link" to={`/courses/${course._id}`}>
+            View course <span aria-hidden="true">→</span>
+          </Link>
+          {isPaidCourse && onAddToCart && can('payments.create') && (
+            <button
+              className="btn btn-secondary course-cart-button"
+              type="button"
+              disabled={inCart || cartFull}
+              onClick={() => onAddToCart(course)}
+            >
+              {inCart ? 'Added to cart' : cartFull ? 'Cart is full' : 'Add to cart'}
+            </button>
+          )}
+        </div>
       </div>
     </article>
   )
