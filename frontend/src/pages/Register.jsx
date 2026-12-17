@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import AuthAside from '../components/AuthAside.jsx'
 import AuthBrand from '../components/AuthBrand.jsx'
 import PasswordInput from '../components/PasswordInput.jsx'
+import ThemeToggle from '../components/ThemeToggle.jsx'
 import { useAuth } from '../context/useAuth.js'
 
 const photoTypes = ['image/jpeg', 'image/png', 'image/webp']
@@ -105,6 +106,7 @@ function Register() {
         ]}
       />
       <section className="auth-panel register-panel">
+        <ThemeToggle className="auth-theme-toggle" />
         <div className="auth-card register-card">
           <AuthBrand />
           <h1>Create your account</h1>

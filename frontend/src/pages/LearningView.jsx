@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { useParams } from 'react-router-dom'
 import api from '../services/api.js'
 import Navbar from '../components/Navbar.jsx'
+import { useAuth } from '../context/useAuth.js'
+import { recordRecentCourse } from '../services/recentCourses.js'
 
 function getVideoEmbed(url) {
   if (!url) return null
@@ -22,6 +24,7 @@ function getVideoEmbed(url) {
 
 function LearningView() {
   const { courseId } = useParams()
+  const { user } = useAuth()
   const [course, setCourse] = useState(null)
   const [selectedLessonId, setSelectedLessonId] = useState(null)
   const [completedLessonIds, setCompletedLessonIds] = useState([])
@@ -37,6 +40,7 @@ function LearningView() {
       .then(([courseResponse, progressResponse]) => {
         const loadedCourse = courseResponse.data.course
         setCourse(loadedCourse)
+        recordRecentCourse(user?._id, loadedCourse, `/learning/${courseId}`)
         setSelectedLessonId(loadedCourse.lessons?.[0]?._id || null)
         setCompletedLessonIds(progressResponse.data.completedLessons.map((id) => id.toString()))
         setProgress(progressResponse.data.progress)
@@ -44,7 +48,7 @@ function LearningView() {
       .catch((requestError) => {
         setError(requestError.response?.data?.message || 'Unable to load course')
       })
-  }, [courseId])
+  }, [courseId, user?._id])
 
   const selectedLesson = useMemo(
     () => course?.lessons?.find((lesson) => lesson._id === selectedLessonId) || null,

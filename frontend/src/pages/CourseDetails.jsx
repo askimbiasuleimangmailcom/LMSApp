@@ -7,6 +7,7 @@ import CourseAccessBadge from '../components/CourseAccessBadge.jsx'
 import { useAuth } from '../context/useAuth.js'
 import UserAvatar from '../components/UserAvatar.jsx'
 import RichTextContent from '../components/RichTextContent.jsx'
+import { recordRecentCourse } from '../services/recentCourses.js'
 
 function CourseDetails() {
   const { id } = useParams()
@@ -32,6 +33,7 @@ function CourseDetails() {
       .then(([courseResponse, accessResponse]) => {
         if (!active) return
         setCourse(courseResponse.data.course)
+        recordRecentCourse(user?._id, courseResponse.data.course, `/courses/${id}`)
         if (accessResponse) {
           setCourseAccess(accessResponse.data)
           setPayment(accessResponse.data.pendingPayment)
@@ -47,7 +49,7 @@ function CourseDetails() {
         if (active) setLoading(false)
       })
     return () => { active = false }
-  }, [id, user?.role])
+  }, [id, user?._id, user?.role])
 
   useEffect(() => {
     if (!pendingPaymentId || !['pending', 'processing'].includes(pendingPaymentStatus)) return undefined

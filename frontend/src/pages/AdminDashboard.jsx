@@ -7,6 +7,7 @@ import RichTextEditor from '../components/RichTextEditor.jsx'
 import { useAuth } from '../context/useAuth.js'
 import UserAvatar from '../components/UserAvatar.jsx'
 import AdminPermissionsPanel from '../components/AdminPermissionsPanel.jsx'
+import BrandingSettingsPanel from '../components/BrandingSettingsPanel.jsx'
 
 const availableRoles = ['student', 'instructor', 'admin', 'superadmin']
 const roleLabel = (role) => role === 'superadmin'
@@ -82,6 +83,7 @@ function AdminDashboard() {
       ['enrollments', 'Enrollments'],
       ['audit', 'Audit history'],
       ['permissions', 'Permissions'],
+      ['branding', 'Branding'],
     ] : []),
   ]
 
@@ -132,6 +134,7 @@ function AdminDashboard() {
           {activeTab === 'enrollments' && isSuperAdmin && <EnrollmentsPanel />}
           {activeTab === 'audit' && isSuperAdmin && <AuditPanel />}
           {activeTab === 'permissions' && isSuperAdmin && <AdminPermissionsPanel />}
+          {activeTab === 'branding' && isSuperAdmin && <BrandingSettingsPanel />}
 
           <p className="admin-permission-note">
             {isSuperAdmin

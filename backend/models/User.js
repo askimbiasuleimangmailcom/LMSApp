@@ -183,6 +183,12 @@ const userSchema = new mongoose.Schema(
       default: '',
       trim: true,
     },
+    brandColor: {
+      type: String,
+      default: '',
+      trim: true,
+      match: [/^$|^#[0-9a-fA-F]{6}$/, 'Brand color must be a six-digit hex color'],
+    },
     profile: {
       type: profileSchema,
       default: () => ({}),

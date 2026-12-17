@@ -13,6 +13,8 @@ const adminRoutes = require('./routes/adminRoutes');
 const aiRoutes = require('./routes/aiRoutes');
 const paymentRoutes = require('./routes/paymentRoutes');
 const learningToolsRoutes = require('./routes/learningToolsRoutes');
+const announcementRoutes = require('./routes/announcementRoutes');
+const brandingRoutes = require('./routes/brandingRoutes');
 const { stopCopilotClient } = require('./controllers/aiController');
 
 const app = express();
@@ -102,6 +104,8 @@ app.use('/api/admin', adminRoutes);
 app.use('/api/ai', aiRoutes);
 app.use('/api/payments', paymentRoutes);
 app.use('/api/learning-tools', learningToolsRoutes);
+app.use('/api/announcements', announcementRoutes);
+app.use('/api/branding', brandingRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ message: 'API route not found' });

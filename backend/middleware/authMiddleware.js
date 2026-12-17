@@ -52,6 +52,11 @@ const authorize = (...roles) => (req, res, next) => {
   next();
 };
 
+const requireSuperAdmin = (req, res, next) => {
+  if (req.user?.role === 'superadmin') return next();
+  return res.status(403).json({ message: 'Only a Super Admin can manage application branding' });
+};
+
 const requirePermission = (permission) => {
   if (!permissionByKey.has(permission)) {
     throw new Error(`Unknown permission middleware key: ${permission}`);
@@ -68,4 +73,4 @@ const requirePermission = (permission) => {
   };
 };
 
-module.exports = { protect, authorize, requirePermission };
+module.exports = { protect, authorize, requirePermission, requireSuperAdmin };

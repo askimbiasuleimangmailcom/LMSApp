@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import AuthAside from '../components/AuthAside.jsx'
 import AuthBrand from '../components/AuthBrand.jsx'
 import PasswordInput from '../components/PasswordInput.jsx'
+import ThemeToggle from '../components/ThemeToggle.jsx'
 import api from '../services/api.js'
 import { useAuth } from '../context/useAuth.js'
 
@@ -191,6 +192,7 @@ function Login() {
         ]}
       />
       <section className="auth-panel">
+        <ThemeToggle className="auth-theme-toggle" />
         <div className="auth-card">
           <AuthBrand />
           <h1>Welcome back</h1>

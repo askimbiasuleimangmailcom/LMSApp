@@ -18,6 +18,18 @@ test('role defaults preserve the student and instructor access ceiling', () => {
   assert.equal(instructor['admin.users.read'], false);
 });
 
+test('announcement publishing is available to permitted staff but not students', () => {
+  const student = getRoleDefaults('student');
+  const instructor = getRoleDefaults('instructor');
+  const admin = getRoleDefaults('admin');
+
+  assert.equal(student['announcements.read'], true);
+  assert.equal(student['announcements.create'], false);
+  assert.equal(instructor['announcements.create'], true);
+  assert.equal(instructor['announcements.audience.all'], true);
+  assert.equal(admin['announcements.manage'], true);
+});
+
 test('Super Admin has every catalog permission and cannot be restricted by saved settings', () => {
   const permissions = getRoleDefaults('superadmin');
   const savedPermissions = Object.fromEntries(

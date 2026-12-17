@@ -17,6 +17,7 @@ import TwoFactorSettings from '../pages/TwoFactorSettings.jsx'
 import Profile from '../pages/Profile.jsx'
 import LMSWorkspace from '../pages/LMSWorkspace.jsx'
 import ChangePassword from '../pages/ChangePassword.jsx'
+import Announcements from '../pages/Announcements.jsx'
 import ProtectedRoute from '../components/ProtectedRoute.jsx'
 
 function AppRoutes() {
@@ -46,6 +47,9 @@ function AppRoutes() {
       </Route>
       <Route element={<ProtectedRoute roles={['student', 'instructor', 'admin', 'superadmin']} permission="account.password.change" />}>
         <Route path="/account/password" element={<ChangePassword />} />
+      </Route>
+      <Route element={<ProtectedRoute roles={['student', 'instructor', 'admin', 'superadmin']} permission="announcements.read" />}>
+        <Route path="/announcements" element={<Announcements />} />
       </Route>
 
       <Route element={<ProtectedRoute roles={['student']} permission="enrollments.mine.read" />}>

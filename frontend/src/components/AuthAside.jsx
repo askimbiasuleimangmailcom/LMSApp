@@ -1,11 +1,15 @@
 import { Link } from 'react-router-dom'
+import { useAppearance } from '../context/useAppearance.js'
+import { getUploadedAssetUrl } from '../utils/profile.js'
 
 function AuthAside({ eyebrow, title, description, features }) {
+  const { branding } = useAppearance()
+
   return (
     <aside className="auth-aside" aria-label="About the LMS learning platform">
       <div className="auth-aside-top">
         <Link className="auth-aside-brand" to="/" aria-label="LMS home">
-          <img src="/Icons.png" alt="" />
+          <img src={getUploadedAssetUrl(branding.logoUrl) || '/Icons.png'} alt="" />
           <span>LMS</span>
         </Link>
         <span className="auth-aside-label">LEARNING PLATFORM</span>

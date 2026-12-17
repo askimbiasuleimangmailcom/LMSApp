@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const RolePermission = require('../models/RolePermission');
-const { authorize, requirePermission } = require('../middleware/authMiddleware');
+const { authorize, requirePermission, requireSuperAdmin } = require('../middleware/authMiddleware');
 
 const invoke = async (middleware, user) => {
   const response = {
@@ -70,4 +70,13 @@ test('role authorization allows Super Admin across role-specific routes', () => 
     () => { continued = true; },
   );
   assert.equal(continued, true);
+});
+
+test('branding permissions are restricted to Super Admin accounts', async () => {
+  const subAdmin = await invoke(requireSuperAdmin, { role: 'admin' });
+  const superAdmin = await invoke(requireSuperAdmin, { role: 'superadmin' });
+
+  assert.equal(subAdmin.statusCode, 403);
+  assert.equal(subAdmin.continued, false);
+  assert.equal(superAdmin.continued, true);
 });

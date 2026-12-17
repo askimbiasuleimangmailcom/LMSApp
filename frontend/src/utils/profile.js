@@ -1,18 +1,19 @@
 import api from '../services/api.js'
 
-export const getAvatarUrl = (user) => {
-  const photo = user?.profilePhoto || user?.avatar
-  if (typeof photo !== 'string' || !photo) return ''
-  if (/^https?:\/\//i.test(photo)) return photo
-  if (!photo.startsWith('/uploads/')) return ''
-
+export const getUploadedAssetUrl = (assetUrl) => {
+  if (typeof assetUrl !== 'string' || !assetUrl) return ''
+  if (/^https?:\/\//i.test(assetUrl)) return assetUrl
+  if (!assetUrl.startsWith('/uploads/')) return ''
   const apiBase = api.defaults.baseURL || 'http://localhost:5000/api'
   try {
-    return new URL(photo, new URL(apiBase, window.location.origin).origin).toString()
+    return new URL(assetUrl, new URL(apiBase, window.location.origin).origin).toString()
   } catch {
     return ''
   }
 }
+
+export const getAvatarUrl = (user) =>
+  getUploadedAssetUrl(user?.profilePhoto || user?.avatar)
 
 export const getUserInitials = (user) => {
   const profile = user?.profile || {}
