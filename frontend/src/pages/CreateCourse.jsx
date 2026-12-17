@@ -3,6 +3,7 @@ import { useNavigate, useParams } from 'react-router-dom'
 import api from '../services/api.js'
 import Navbar from '../components/Navbar.jsx'
 import LessonManager from '../components/LessonManager.jsx'
+import CourseThumbnail from '../components/CourseThumbnail.jsx'
 import { useAuth } from '../context/useAuth.js'
 
 function CreateCourse() {
@@ -10,7 +11,16 @@ function CreateCourse() {
   const { id } = useParams()
   const navigate = useNavigate()
   const [course, setCourse] = useState(null)
-  const [form, setForm] = useState({ title: '', description: '', thumbnail: '' })
+  const [form, setForm] = useState({
+    title: '',
+    description: '',
+    thumbnail: '',
+    thumbnailOrientation: 'auto',
+    status: 'published',
+    accessType: 'free',
+    priceKes: 0,
+    subscriptionDays: 30,
+  })
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [thumbnailError, setThumbnailError] = useState('')
@@ -23,9 +33,27 @@ function CreateCourse() {
 
     api.get(`/courses/${id}`)
       .then(({ data }) => {
-        const { title, description, thumbnail } = data.course
+        const {
+          title,
+          description,
+          thumbnail,
+          thumbnailOrientation,
+          status,
+          accessType,
+          priceKes,
+          subscriptionDays,
+        } = data.course
         setCourse(data.course)
-        setForm({ title, description, thumbnail: thumbnail || '' })
+        setForm({
+          title,
+          description,
+          thumbnail: thumbnail || '',
+          thumbnailOrientation: thumbnailOrientation || 'auto',
+          status: status || 'published',
+          accessType: accessType || 'free',
+          priceKes: priceKes || 0,
+          subscriptionDays: subscriptionDays || 30,
+        })
       })
       .catch((requestError) => setError(requestError.response?.data?.message || 'Unable to load course'))
       .finally(() => setLoading(false))
@@ -35,6 +63,17 @@ function CreateCourse() {
     event.preventDefault()
     setError('')
     setNotice('')
+    if (form.accessType !== 'free' && (!Number.isInteger(form.priceKes) || form.priceKes < 1)) {
+      setError('Enter a whole-number price greater than 0 KES for paid access.')
+      return
+    }
+    if (
+      form.accessType === 'subscription' &&
+      (!Number.isInteger(form.subscriptionDays) || form.subscriptionDays < 1 || form.subscriptionDays > 3650)
+    ) {
+      setError('Set a subscription term between 1 and 3,650 days.')
+      return
+    }
     setSaving(true)
 
     try {
@@ -105,9 +144,50 @@ function CreateCourse() {
             <form className="course-form" onSubmit={submit}>
               <div className="field"><label htmlFor="course-title">Course title</label><input id="course-title" className="input" required minLength="3" placeholder="e.g. Introduction to Product Design" value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} /></div>
               <div className="field"><label htmlFor="course-description">Description</label><textarea id="course-description" className="textarea" required minLength="10" placeholder="Describe what students will learn..." value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></div>
+              <div className="course-settings-grid">
+                <div className="field">
+                  <label htmlFor="course-status">Publication</label>
+                  <select id="course-status" className="select" value={form.status} onChange={(event) => setForm({ ...form, status: event.target.value })}>
+                    <option value="published">Published</option>
+                    <option value="archived">Archived</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="course-access-type">Course access and payment</label>
+                  <select id="course-access-type" className="select" value={form.accessType} onChange={(event) => setForm({ ...form, accessType: event.target.value })}>
+                    <option value="free">Free</option>
+                    <option value="one_time">One-time payment</option>
+                    <option value="subscription">Subscription</option>
+                  </select>
+                </div>
+                {form.accessType !== 'free' && (
+                  <div className="field">
+                    <label htmlFor="course-price">Price (KES)</label>
+                    <input id="course-price" className="input" type="number" min="1" step="1" required value={form.priceKes} onChange={(event) => setForm({ ...form, priceKes: event.target.value === '' ? '' : Number(event.target.value) })} />
+                  </div>
+                )}
+                {form.accessType === 'subscription' && (
+                  <div className="field">
+                    <label htmlFor="course-subscription-days">Subscription term (days)</label>
+                    <input id="course-subscription-days" className="input" type="number" min="1" max="3650" step="1" required value={form.subscriptionDays} onChange={(event) => setForm({ ...form, subscriptionDays: event.target.value === '' ? '' : Number(event.target.value) })} />
+                  </div>
+                )}
+              </div>
               <div className="field">
                 <label htmlFor="course-thumbnail">Thumbnail URL <span className="optional-label">Optional</span></label>
                 <input id="course-thumbnail" className="input" type="url" placeholder="https://example.com/course-cover.jpg" value={form.thumbnail} onChange={(event) => { setForm({ ...form, thumbnail: event.target.value }); setThumbnailError('') }} />
+                <label htmlFor="course-thumbnail-orientation">Thumbnail layout</label>
+                <select
+                  id="course-thumbnail-orientation"
+                  className="select"
+                  value={form.thumbnailOrientation}
+                  onChange={(event) => setForm({ ...form, thumbnailOrientation: event.target.value })}
+                >
+                  <option value="auto">Auto-detect image shape</option>
+                  <option value="landscape">Landscape</option>
+                  <option value="portrait">Portrait</option>
+                </select>
+                <span className="thumbnail-upload-label">Auto matches the image shape. You can override it; the full image stays visible either way.</span>
                 {can('courses.thumbnail.upload') && <span className="thumbnail-upload-label">Or upload a JPG, PNG, or WEBP image (5 MB max)</span>}
                 {can('courses.thumbnail.upload') && <input className="input thumbnail-file-input" type="file" accept="image/jpeg,image/png,image/webp" disabled={uploadingThumbnail || saving} onChange={uploadThumbnail} aria-label="Upload course thumbnail" />}
                 {uploadingThumbnail && <p className="muted" role="status">Uploading thumbnail...</p>}
@@ -115,9 +195,10 @@ function CreateCourse() {
                 {form.thumbnail && (
                   <div className="thumbnail-preview">
                     <strong>Thumbnail preview</strong>
-                    <img
-                      key={form.thumbnail}
-                      src={form.thumbnail}
+                    <CourseThumbnail
+                      key={`${form.thumbnail}-${form.thumbnailOrientation}`}
+                      thumbnail={form.thumbnail}
+                      orientation={form.thumbnailOrientation}
                       alt="Course thumbnail preview"
                       onError={() => setThumbnailError('This thumbnail could not be displayed. Check the URL or choose another image.')}
                       onLoad={() => setThumbnailError('')}

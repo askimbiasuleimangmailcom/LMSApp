@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import api from '../services/api.js'
 import Navbar from '../components/Navbar.jsx'
 import CourseAccessBadge from '../components/CourseAccessBadge.jsx'
+import CourseThumbnail from '../components/CourseThumbnail.jsx'
 
 function Dashboard() {
   const [enrollments, setEnrollments] = useState([])
@@ -53,7 +54,7 @@ function Dashboard() {
 
             return (
               <article className="card learning-card" key={enrollment._id}>
-                {course.thumbnail && <Link className="dashboard-cover-link" to={courseLink} aria-label={`${hasAccess ? 'Continue learning' : 'Get access to'} ${course.title}`}><img src={course.thumbnail} alt={course.title} /></Link>}
+                {course.thumbnail && <Link className="dashboard-cover-link" to={courseLink} aria-label={`${hasAccess ? 'Continue learning' : 'Get access to'} ${course.title}`}><CourseThumbnail thumbnail={course.thumbnail} orientation={course.thumbnailOrientation} alt={course.title} /></Link>}
                 <div><p className="course-kicker">{courseStatus}</p><CourseAccessBadge course={course} /><h2>{course.title}</h2>{enrollment.accessType === 'subscription' && enrollment.accessExpiresAt && <p className="muted">{expired ? 'Access expired' : 'Access until'} {new Date(enrollment.accessExpiresAt).toLocaleDateString()}</p>}<div className="progress-meta"><span>{enrollment.progress}% complete</span><strong>{enrollment.progress}%</strong></div><div className="progress-bar"><span style={{width:`${enrollment.progress}%`}}></span></div><Link className="course-link" to={courseLink}>{courseLinkLabel} <span>→</span></Link></div>
               </article>
             )

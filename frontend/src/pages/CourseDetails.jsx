@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import api from '../services/api.js'
 import Navbar from '../components/Navbar.jsx'
+import CourseThumbnail from '../components/CourseThumbnail.jsx'
 import CourseAccessBadge from '../components/CourseAccessBadge.jsx'
 import { useAuth } from '../context/useAuth.js'
 import UserAvatar from '../components/UserAvatar.jsx'
@@ -171,7 +172,7 @@ function CourseDetails() {
         <div className="container">
           <div className="detail-hero card">
             <div className="detail-copy"><p className="eyebrow">{course.status === 'archived' ? 'Archived course' : 'Featured course'}</p><h1>{course.title}</h1><p>{course.description}</p><div className="detail-meta">{course.instructor && <span>Instructor: <strong>{course.instructor.name}</strong></span>}<span>{lessonCount} lessons</span><span>{durationLabel}</span></div></div>
-            {course.thumbnail ? <img src={course.thumbnail} alt="" /> : <div className="detail-cover-fallback">LMS</div>}
+            {course.thumbnail ? <CourseThumbnail thumbnail={course.thumbnail} orientation={course.thumbnailOrientation} alt="" /> : <div className="detail-cover-fallback">LMS</div>}
           </div>
           <div className="detail-content">
             <div className="detail-main">

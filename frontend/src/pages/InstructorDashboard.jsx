@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import api from '../services/api.js'
 import Navbar from '../components/Navbar.jsx'
 import CourseAccessBadge from '../components/CourseAccessBadge.jsx'
+import CourseThumbnail from '../components/CourseThumbnail.jsx'
 import { useAuth } from '../context/useAuth.js'
 
 function InstructorDashboard() {
@@ -55,8 +56,8 @@ function InstructorDashboard() {
         <section className="instructor-grid">
           {courses.map((course) => (
             <article className="card instructor-card" key={course._id}>
-              {course.thumbnail && <Link className="dashboard-cover-link" to={`/courses/${course._id}`} aria-label={`View ${course.title}`}><img src={course.thumbnail} alt={course.title} /></Link>}
-              <div><p className="course-kicker">Published course</p><CourseAccessBadge course={course} /><h2>{course.title}</h2><p className="muted">{course.lessons?.length || 0} lessons</p><div className="card-actions">{can('courses.update') && <Link className="btn btn-secondary" to={`/instructor/courses/${course._id}/edit`}>Edit course</Link>}{can('courses.delete') && <button className="btn btn-danger" type="button" onClick={() => deleteCourse(course._id)}>Delete</button>}</div></div>
+              {course.thumbnail && <Link className="dashboard-cover-link" to={`/courses/${course._id}`} aria-label={`View ${course.title}`}><CourseThumbnail thumbnail={course.thumbnail} orientation={course.thumbnailOrientation} alt={course.title} /></Link>}
+              <div><p className="course-kicker">{course.status === 'archived' ? 'Archived course' : 'Published course'}</p><CourseAccessBadge course={course} /><h2>{course.title}</h2><p className="muted">{course.lessons?.length || 0} lessons</p><div className="card-actions">{can('courses.update') && <Link className="btn btn-secondary" to={`/instructor/courses/${course._id}/edit`}>Edit course</Link>}{can('courses.delete') && <button className="btn btn-danger" type="button" onClick={() => deleteCourse(course._id)}>Delete</button>}</div></div>
             </article>
           ))}
         </section>

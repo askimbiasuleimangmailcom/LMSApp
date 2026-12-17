@@ -1,5 +1,6 @@
 import { Link } from 'react-router-dom'
 import CourseAccessBadge from './CourseAccessBadge.jsx'
+import CourseThumbnail from './CourseThumbnail.jsx'
 import { useAuth } from '../context/useAuth.js'
 
 function CourseCard({ course, onAddToCart, inCart = false, cartFull = false }) {
@@ -10,7 +11,7 @@ function CourseCard({ course, onAddToCart, inCart = false, cartFull = false }) {
     <article className="card course-card">
       {course.thumbnail ? (
         <Link className="course-cover-link" to={`/courses/${course._id}`} aria-label={`Open ${course.title}`}>
-          <img className="course-cover" src={course.thumbnail} alt={course.title} />
+          <CourseThumbnail thumbnail={course.thumbnail} orientation={course.thumbnailOrientation} alt={course.title} />
         </Link>
       ) : (
         <Link className="course-cover-link" to={`/courses/${course._id}`} aria-label={`Open ${course.title}`}>

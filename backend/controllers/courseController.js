@@ -9,6 +9,21 @@ const isValidId = (id) => /^[0-9a-fA-F]{24}$/.test(id);
 const isPlatformAdmin = (user) => ['admin', 'superadmin'].includes(user.role);
 const canManageCourse = (user, course) =>
   isPlatformAdmin(user) || course.instructor.toString() === user._id.toString();
+const getCourseAccessSettingsError = ({ accessType, priceKes, subscriptionDays }) => {
+  if (!['free', 'one_time', 'subscription'].includes(accessType)) {
+    return 'Select a valid course access type';
+  }
+  if (accessType !== 'free' && (!Number.isInteger(priceKes) || priceKes < 1)) {
+    return 'Paid courses need a whole-number price in KES';
+  }
+  if (
+    accessType === 'subscription' &&
+    (!Number.isInteger(subscriptionDays) || subscriptionDays < 1 || subscriptionDays > 3650)
+  ) {
+    return 'Subscription term must be 1 to 3,650 whole days';
+  }
+  return null;
+};
 
 const uploadCourseThumbnail = async (req, res, next) => {
   try {
@@ -27,16 +42,36 @@ const uploadCourseThumbnail = async (req, res, next) => {
 
 const createCourse = async (req, res, next) => {
   try {
-    const { title, description, thumbnail = '' } = req.body;
+    const {
+      title,
+      description,
+      thumbnail = '',
+      thumbnailOrientation = 'auto',
+      status = 'published',
+      accessType = 'free',
+      priceKes = 0,
+      subscriptionDays = 30,
+    } = req.body;
 
     if (!title || !description) {
       return res.status(400).json({ message: 'Title and description are required' });
     }
+    const accessSettingsError = getCourseAccessSettingsError({
+      accessType,
+      priceKes: accessType === 'free' ? 0 : priceKes,
+      subscriptionDays,
+    });
+    if (accessSettingsError) return res.status(400).json({ message: accessSettingsError });
 
     const course = await Course.create({
       title,
       description,
       thumbnail,
+      thumbnailOrientation,
+      status,
+      accessType,
+      priceKes: accessType === 'free' ? 0 : priceKes,
+      subscriptionDays,
       instructor: req.user._id,
     });
 
@@ -57,11 +92,13 @@ const getAllCourses = async (req, res, next) => {
     const skip = (page - 1) * limit;
 
     const filter = {};
-    filter.status = { $ne: 'archived' };
     if (req.user.role === 'instructor') {
       filter.instructor = req.user._id;
-    } else if (req.query.instructor && isValidId(req.query.instructor)) {
-      filter.instructor = req.query.instructor;
+    } else {
+      filter.status = { $ne: 'archived' };
+      if (req.query.instructor && isValidId(req.query.instructor)) {
+        filter.instructor = req.query.instructor;
+      }
     }
     if (req.query.search?.trim()) {
       filter.$text = { $search: req.query.search.trim() };
@@ -69,7 +106,7 @@ const getAllCourses = async (req, res, next) => {
 
     const [courses, total] = await Promise.all([
       Course.find(filter)
-        .select('title description thumbnail instructor status accessType priceKes subscriptionDays lessons._id')
+        .select('title description thumbnail thumbnailOrientation instructor status accessType priceKes subscriptionDays lessons._id')
         .populate('instructor', 'name email avatar')
         .sort({ createdAt: -1 })
         .skip(skip)
@@ -144,7 +181,27 @@ const updateCourse = async (req, res, next) => {
       return res.status(403).json({ message: 'You can only update your own courses' });
     }
 
-    const allowedFields = ['title', 'description', 'thumbnail'];
+    const accessType = req.body.accessType !== undefined ? req.body.accessType : course.accessType;
+    const priceKes = accessType === 'free'
+      ? 0
+      : req.body.priceKes !== undefined ? req.body.priceKes : course.priceKes;
+    const subscriptionDays = req.body.subscriptionDays !== undefined
+      ? req.body.subscriptionDays
+      : course.subscriptionDays;
+    const accessSettingsError = getCourseAccessSettingsError({
+      accessType,
+      priceKes,
+      subscriptionDays,
+    });
+    if (accessSettingsError) return res.status(400).json({ message: accessSettingsError });
+
+    const allowedFields = [
+      'title',
+      'description',
+      'thumbnail',
+      'thumbnailOrientation',
+      'status',
+    ];
     const changedFields = [];
     allowedFields.forEach((field) => {
       if (req.body[field] !== undefined && course[field] !== req.body[field]) {
@@ -152,6 +209,15 @@ const updateCourse = async (req, res, next) => {
         changedFields.push(field);
       }
     });
+    for (const [field, value] of Object.entries({
+      accessType,
+      priceKes,
+      subscriptionDays,
+    })) {
+      if (course[field] === value) continue;
+      course[field] = value;
+      changedFields.push(field);
+    }
 
     await course.save();
     if (['admin', 'superadmin'].includes(req.user.role) && changedFields.length) {

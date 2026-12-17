@@ -494,6 +494,7 @@ function CoursesPanel() {
     title: course.title,
     description: course.description,
     thumbnail: course.thumbnail || '',
+    thumbnailOrientation: course.thumbnailOrientation || 'auto',
     status: course.status || 'published',
     instructorId: course.instructor?._id || '',
     accessType: course.accessType || 'free',
@@ -596,6 +597,7 @@ function CoursesPanel() {
                   <label className="field"><span>Title</span><input className="input" maxLength="150" value={draft.title} onChange={(event) => updateDraft(course, 'title', event.target.value)} /></label>
                   <label className="field"><span>Description</span><textarea className="textarea" maxLength="3000" value={draft.description} onChange={(event) => updateDraft(course, 'description', event.target.value)} /></label>
                   <label className="field"><span>Thumbnail URL</span><input className="input" type="url" value={draft.thumbnail} onChange={(event) => updateDraft(course, 'thumbnail', event.target.value)} /></label>
+                  <label className="field"><span>Thumbnail layout</span><select className="select" value={draft.thumbnailOrientation} onChange={(event) => updateDraft(course, 'thumbnailOrientation', event.target.value)}><option value="auto">Auto-detect image shape</option><option value="landscape">Landscape</option><option value="portrait">Portrait</option></select></label>
                   <label className="field"><span>Publication</span><select className="select" value={draft.status} onChange={(event) => updateDraft(course, 'status', event.target.value)}><option value="published">Published</option><option value="archived">Archived</option></select></label>
                   <label className="field"><span>Course access &amp; payment</span>
                     <select className="select" value={draft.accessType} onChange={(event) => updateDraft(course, 'accessType', event.target.value)}>

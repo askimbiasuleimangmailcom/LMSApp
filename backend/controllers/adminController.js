@@ -423,7 +423,7 @@ const updateCourse = async (req, res, next) => {
 
     const course = await Course.findById(courseId);
     if (!course) return res.status(404).json({ message: 'Course not found' });
-    const allowedFields = ['title', 'description', 'thumbnail', 'status'];
+    const allowedFields = ['title', 'description', 'thumbnail', 'thumbnailOrientation', 'status'];
     const accessType = req.body.accessType !== undefined ? req.body.accessType : course.accessType;
     const priceKes = accessType === 'free'
       ? 0

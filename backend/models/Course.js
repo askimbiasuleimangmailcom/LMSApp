@@ -73,6 +73,11 @@ const courseSchema = new mongoose.Schema(
       default: '',
       trim: true,
     },
+    thumbnailOrientation: {
+      type: String,
+      enum: ['auto', 'portrait', 'landscape'],
+      default: 'auto',
+    },
     instructor: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
