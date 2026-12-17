@@ -53,7 +53,7 @@ if (isProduction && !configuredClientOrigins.length) {
 
 connectDB()
   .then(async () => {
-    if (!isProduction || !isRender) return;
+    if (!isRender) return;
     try {
       const result = await seedActiveSuperAdmin();
       console.log(
