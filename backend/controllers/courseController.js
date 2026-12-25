@@ -179,29 +179,26 @@ const getCourseById = async (req, res, next) => {
       return res.status(403).json({ message: 'You can only view your own courses' });
     }
 
-    if (
-      req.user.role === 'student' &&
-      (course.status === 'archived' || course.accessType !== 'free')
-    ) {
+    let hasAccess = req.user.role !== 'student';
+    if (req.user.role === 'student') {
       const enrollment = await Enrollment.findOne({
         student: req.user._id,
         course: course._id,
       });
-      if (!hasCourseAccess(enrollment, course)) {
-        course.lessons.forEach((lesson) => {
-          lesson.videoUrl = '';
-          lesson.content = '';
-          lesson.objectives = [];
-          lesson.keyTakeaways = [];
-        });
-      }
+      hasAccess = hasCourseAccess(enrollment, course);
     }
 
-    course.description = sanitizeRichText(course.description);
-    course.lessons.forEach((lesson) => {
+    const courseData = typeof course.toObject === 'function'
+      ? course.toObject()
+      : { ...course };
+    const lessonCount = courseData.lessons.length;
+    if (!hasAccess) courseData.lessons = [];
+    courseData.lessonCount = lessonCount;
+    courseData.description = sanitizeRichText(courseData.description);
+    courseData.lessons.forEach((lesson) => {
       lesson.content = sanitizeRichText(lesson.content);
     });
-    res.status(200).json({ course });
+    res.status(200).json({ course: courseData, hasAccess });
   } catch (error) {
     next(error);
   }

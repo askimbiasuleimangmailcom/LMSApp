@@ -372,9 +372,34 @@ test('course content is hidden until a learner has course access', async (t) => 
   }, res, (error) => { throw error; });
 
   assert.equal(res.statusCode, 200);
-  assert.equal(res.body.course.lessons[0].videoUrl, '');
-  assert.equal(res.body.course.lessons[0].content, '');
-  assert.deepEqual(res.body.course.lessons[0].objectives, []);
+  assert.equal(res.body.hasAccess, false);
+  assert.equal(res.body.course.lessonCount, 1);
+  assert.deepEqual(res.body.course.lessons, []);
+});
+
+test('free course lessons stay locked until the student enrolls', async (t) => {
+  const originalFindById = Course.findById;
+  const originalFindOne = Enrollment.findOne;
+  const course = {
+    accessType: 'free',
+    instructor: { _id: 'instructor-id' },
+    lessons: [{ title: 'Free lesson', content: 'Lesson content' }],
+  };
+  Course.findById = () => ({ populate: async () => course });
+  Enrollment.findOne = async () => null;
+  t.after(() => {
+    Course.findById = originalFindById;
+    Enrollment.findOne = originalFindOne;
+  });
+
+  const res = response();
+  await getCourseById({
+    params: { id: '0123456789abcdef01234567' },
+    user: { _id: 'student-id', role: 'student' },
+  }, res, (error) => { throw error; });
+
+  assert.equal(res.body.hasAccess, false);
+  assert.deepEqual(res.body.course.lessons, []);
 });
 
 test('paid learner access persists across sessions but is disabled while a course is archived', async (t) => {
@@ -415,7 +440,8 @@ test('paid learner access persists across sessions but is disabled while a cours
     params: { id: courseId },
     user: { _id: 'student-id', role: 'student' },
   }, archivedResponse, (error) => { throw error; });
-  assert.equal(archivedResponse.body.course.lessons[0].content, '');
+  assert.equal(archivedResponse.body.hasAccess, false);
+  assert.deepEqual(archivedResponse.body.course.lessons, []);
 
   courseData.status = 'published';
   const republishedResponse = response();
@@ -423,6 +449,7 @@ test('paid learner access persists across sessions but is disabled while a cours
     params: { id: courseId },
     user: { _id: 'student-id', role: 'student' },
   }, republishedResponse, (error) => { throw error; });
+  assert.equal(republishedResponse.body.hasAccess, true);
   assert.equal(republishedResponse.body.course.lessons[0].content, 'Paid lesson content');
 });
 
@@ -484,7 +511,8 @@ test('a prior free enrollment does not expose a course after it becomes paid', a
     user: { _id: 'student-id', role: 'student' },
   }, res, (error) => { throw error; });
 
-  assert.equal(res.body.course.lessons[0].content, '');
+  assert.equal(res.body.hasAccess, false);
+  assert.deepEqual(res.body.course.lessons, []);
 });
 
 test('payment status requires payment for a legacy free enrollment on a paid course', async (t) => {

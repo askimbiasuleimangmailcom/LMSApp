@@ -137,12 +137,15 @@ function CourseDetails() {
   if (loading) return <div className="site-shell"><Navbar /><main className="page"><div className="container detail-page"><div className="empty-state">Loading course...</div></div></main></div>
   if (!course) return <><Navbar /><main>{message}</main></>
 
-  const lessonCount = course.lessons?.length || 0
-  const totalMinutes = course.lessons?.reduce(
+  const hasCourseContent = user?.role !== 'student' || courseAccess.hasAccess
+  const lessonCount = course.lessonCount ?? course.lessons?.length ?? 0
+  const totalMinutes = hasCourseContent ? course.lessons?.reduce(
     (total, lesson) => total + (Number(lesson.duration) || 0),
     0,
-  ) || 0
-  const durationLabel = totalMinutes >= 60
+  ) || 0 : 0
+  const durationLabel = !hasCourseContent
+    ? 'Locked'
+    : totalMinutes >= 60
     ? `${Math.floor(totalMinutes / 60)}h ${totalMinutes % 60 ? `${totalMinutes % 60}m` : ''}`.trim()
     : `${totalMinutes}m`
   const learningOutcomes = [
@@ -195,7 +198,7 @@ function CourseDetails() {
                 </div>
               </section>
 
-              <section className="card curriculum-card">
+              {hasCourseContent ? <section className="card curriculum-card">
                 <div className="section-heading">
                   <div><p className="eyebrow">Course content</p><h2>Curriculum</h2></div>
                   <span>{lessonCount} lessons · {durationLabel}</span>
@@ -233,7 +236,17 @@ function CourseDetails() {
                     </div>
                   )
                 }) : <p className="muted">Lessons will be added soon.</p>}
-              </section>
+              </section> : <section className="card curriculum-card">
+                <div className="section-heading">
+                  <div><p className="eyebrow">Locked content</p><h2>Course curriculum</h2></div>
+                  <span>{lessonCount} lessons</span>
+                </div>
+                <p className="muted">
+                  {course.accessType === 'free'
+                    ? 'Enroll in this course to open and read the lessons.'
+                    : 'Complete payment to open and read the lessons and course books.'}
+                </p>
+              </section>}
 
               {course.instructor && (
                 <section className="card instructor-profile">

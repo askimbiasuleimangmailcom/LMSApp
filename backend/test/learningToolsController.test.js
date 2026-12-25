@@ -11,7 +11,9 @@ const {
   createAssignment,
   createResource,
   deleteDiscussionPost,
+  downloadResource,
   listAssignments,
+  listResources,
   submitAssignment,
   updateDiscussionPost,
 } = require('../controllers/learningToolsController');
@@ -196,6 +198,57 @@ test('students without active enrollment cannot view course assignments', async 
 
   assert.equal(res.statusCode, 403);
   assert.equal(queriedAssignments, false);
+});
+
+test('students without paid course access cannot list or download book resources', async (t) => {
+  const previousCourseFindById = Course.findById;
+  const previousEnrollmentFindOne = Enrollment.findOne;
+  const previousResourceFind = CourseResource.find;
+  const previousResourceFindById = CourseResource.findById;
+  const courseId = '1123456789abcdef01234567';
+  const resourceId = '2123456789abcdef01234567';
+  let queriedResources = false;
+  Course.findById = () => ({
+    select: async () => ({
+      _id: courseId,
+      instructor: 'instructor-id',
+      status: 'published',
+      accessType: 'one_time',
+    }),
+  });
+  Enrollment.findOne = async () => null;
+  CourseResource.find = () => {
+    queriedResources = true;
+    return { sort: () => ({ lean: async () => [] }) };
+  };
+  CourseResource.findById = async () => ({
+    _id: resourceId,
+    course: courseId,
+    type: 'file',
+    file: { storageKey: 'asset:private-pdf', originalName: 'book.pdf' },
+  });
+  t.after(() => {
+    Course.findById = previousCourseFindById;
+    Enrollment.findOne = previousEnrollmentFindOne;
+    CourseResource.find = previousResourceFind;
+    CourseResource.findById = previousResourceFindById;
+  });
+
+  const user = { _id: 'student-id', role: 'student' };
+  const listResponse = response();
+  await listResources({
+    query: { courseId },
+    user,
+  }, listResponse, (error) => { throw error; });
+  assert.equal(listResponse.statusCode, 403);
+  assert.equal(queriedResources, false);
+
+  const downloadResponse = response();
+  await downloadResource({
+    params: { resourceId },
+    user,
+  }, downloadResponse, (error) => { throw error; });
+  assert.equal(downloadResponse.statusCode, 403);
 });
 
 test('students can edit only their own discussion posts', async (t) => {
