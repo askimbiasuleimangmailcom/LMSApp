@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import api from '../services/api.js'
 import Navbar from '../components/Navbar.jsx'
 import CourseAccessBadge from '../components/CourseAccessBadge.jsx'
+import CourseThumbnail from '../components/CourseThumbnail.jsx'
 import RichTextEditor from '../components/RichTextEditor.jsx'
 import { useAuth } from '../context/useAuth.js'
 import UserAvatar from '../components/UserAvatar.jsx'
@@ -556,6 +557,35 @@ function CoursesPanel() {
       setSavingId('')
     }
   }
+  const uploadCourseCover = async (course, event) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setError('Choose a JPG, PNG, or WEBP cover image.')
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Course cover images must be 5 MB or smaller.')
+      return
+    }
+
+    setSavingId(course._id)
+    setError('')
+    setNotice('')
+    const uploadData = new FormData()
+    uploadData.append('thumbnail', file)
+    try {
+      const { data } = await api.post('/courses/thumbnail', uploadData)
+      const apiOrigin = new URL(api.defaults.baseURL).origin
+      updateDraft(course, 'thumbnail', new URL(data.thumbnail, apiOrigin).toString())
+      setNotice('Cover photo uploaded. Save changes to apply it to the course.')
+    } catch (requestError) {
+      setError(errorMessage(requestError, 'Unable to upload course cover photo'))
+    } finally {
+      setSavingId('')
+    }
+  }
   const removeCourse = async (course) => {
     if (!await confirmAction(`Permanently delete “${course.title}” and its enrollments and progress?`, { confirmLabel: 'Continue', destructive: true })) return
     if (await promptAction('Type DELETE to confirm permanent course deletion.') !== 'DELETE') return
@@ -607,7 +637,13 @@ function CoursesPanel() {
                 <div className="admin-course-form">
                   <label className="field"><span>Title</span><input className="input" maxLength="150" value={draft.title} onChange={(event) => updateDraft(course, 'title', event.target.value)} /></label>
                   <div className="field"><RichTextEditor label="Description" value={draft.description} onChange={(description) => updateDraft(course, 'description', description)} maxLength={3000} /></div>
-                  <label className="field"><span>Thumbnail URL</span><input className="input" type="url" value={draft.thumbnail} onChange={(event) => updateDraft(course, 'thumbnail', event.target.value)} /></label>
+                  <div className="field">
+                    <label htmlFor={`course-cover-url-${course._id}`}>Course cover photo URL</label>
+                    <input id={`course-cover-url-${course._id}`} className="input" type="url" value={draft.thumbnail} onChange={(event) => updateDraft(course, 'thumbnail', event.target.value)} />
+                    <label htmlFor={`course-cover-file-${course._id}`}>Or upload a JPG, PNG, or WEBP image (5 MB max)</label>
+                    <input id={`course-cover-file-${course._id}`} className="input thumbnail-file-input" type="file" accept="image/jpeg,image/png,image/webp" disabled={savingId === course._id} onChange={(event) => uploadCourseCover(course, event)} />
+                    {draft.thumbnail && <CourseThumbnail thumbnail={draft.thumbnail} orientation={draft.thumbnailOrientation} alt={`${course.title} cover preview`} />}
+                  </div>
                   <label className="field"><span>Thumbnail layout</span><select className="select" value={draft.thumbnailOrientation} onChange={(event) => updateDraft(course, 'thumbnailOrientation', event.target.value)}><option value="auto">Auto-detect image shape</option><option value="landscape">Landscape</option><option value="portrait">Portrait</option></select></label>
                   <label className="field"><span>Publication</span><select className="select" value={draft.status} onChange={(event) => updateDraft(course, 'status', event.target.value)}><option value="published">Published</option><option value="archived">Archived</option></select></label>
                   <label className="field"><span>Course access &amp; payment</span>
@@ -640,6 +676,7 @@ function CoursesPanel() {
                 </div>
                 <div className="admin-row-actions">
                   <Link className="btn btn-secondary" to={`/courses/${course._id}`}>Preview</Link>
+                  <Link className="btn btn-secondary" to={`/instructor/courses/${course._id}/edit`}>Edit course content</Link>
                   <button className="btn btn-primary" type="button" disabled={savingId === course._id} onClick={() => saveCourse(course)}>{savingId === course._id ? 'Saving...' : 'Save changes'}</button>
                   <button className="btn btn-danger" type="button" disabled={savingId === course._id} onClick={() => removeCourse(course)}>Delete permanently</button>
                 </div>

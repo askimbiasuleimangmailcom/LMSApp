@@ -1,4 +1,5 @@
 const Course = require('../models/Course');
+const CourseAsset = require('../models/CourseAsset');
 const Enrollment = require('../models/Enrollment');
 const AdminAuditLog = require('../models/AdminAuditLog');
 const hasCourseAccess = require('../utils/courseAccess');
@@ -37,6 +38,33 @@ const uploadCourseThumbnail = async (req, res, next) => {
     if (error.statusCode) {
       return res.status(error.statusCode).json({ message: error.message });
     }
+    next(error);
+  }
+};
+
+const getCourseMedia = async (req, res, next) => {
+  try {
+    if (!isValidId(req.params.mediaId)) {
+      return res.status(400).json({ message: 'Invalid media ID' });
+    }
+
+    const asset = await CourseAsset.findOne({
+      _id: req.params.mediaId,
+      contentType: { $in: ['image/jpeg', 'image/png', 'image/webp'] },
+    }).select('contentType data');
+    if (!asset) {
+      return res.status(404).json({ message: 'Course media not found' });
+    }
+
+    res.set({
+      'Content-Type': asset.contentType,
+      'Content-Length': asset.data.length,
+      'Cache-Control': 'public, max-age=31536000, immutable',
+      'Cross-Origin-Resource-Policy': 'cross-origin',
+      'X-Content-Type-Options': 'nosniff',
+    });
+    return res.send(asset.data);
+  } catch (error) {
     next(error);
   }
 };
@@ -100,7 +128,7 @@ const getAllCourses = async (req, res, next) => {
     const filter = {};
     if (req.user.role === 'instructor') {
       filter.instructor = req.user._id;
-    } else {
+    } else if (!(isPlatformAdmin(req.user) && req.query.includeArchived === 'true')) {
       filter.status = { $ne: 'archived' };
       if (req.query.instructor && isValidId(req.query.instructor)) {
         filter.instructor = req.query.instructor;
@@ -465,6 +493,7 @@ const reorderLessons = async (req, res, next) => {
 
 module.exports = {
   uploadCourseThumbnail,
+  getCourseMedia,
   createCourse,
   getAllCourses,
   getCourseById,

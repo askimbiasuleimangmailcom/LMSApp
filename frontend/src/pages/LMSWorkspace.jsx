@@ -53,6 +53,8 @@ function LMSWorkspace() {
   const [editingEventId, setEditingEventId] = useState('')
   const [editingResourceId, setEditingResourceId] = useState('')
   const [editingResourceType, setEditingResourceType] = useState('file')
+  const [resourceCoverImages, setResourceCoverImages] = useState({})
+  const [uploadingResourceCover, setUploadingResourceCover] = useState('')
 
   useEffect(() => {
     let active = true
@@ -63,7 +65,9 @@ function LMSWorkspace() {
           .map((enrollment) => enrollment.course)
       ))
       : api.get('/courses', {
-        params: user?.role === 'instructor' ? { instructor: user._id, limit: 100 } : { limit: 100 },
+        params: user?.role === 'instructor'
+          ? { instructor: user._id, limit: 100 }
+          : { limit: 100, includeArchived: true },
       }).then(({ data }) => data.courses)
 
     request
@@ -231,7 +235,44 @@ function LMSWorkspace() {
     runAction(
       () => api.post('/learning-tools/resources', values),
       'Resource added.',
-    ).then((succeeded) => { if (succeeded) form.reset() })
+    ).then((succeeded) => {
+      if (!succeeded) return
+      form.reset()
+      setResourceCoverImages((current) => ({ ...current, new: '' }))
+    })
+  }
+
+  const uploadResourceCover = async (event, resourceKey) => {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+      setError('Choose a JPG, PNG, or WEBP cover image.')
+      return
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      setError('Book/resource cover images must be 5 MB or smaller.')
+      return
+    }
+
+    setError('')
+    setNotice('')
+    setUploadingResourceCover(resourceKey)
+    const uploadData = new FormData()
+    uploadData.append('thumbnail', file)
+    try {
+      const { data } = await api.post('/courses/thumbnail', uploadData)
+      const apiOrigin = new URL(api.defaults.baseURL).origin
+      setResourceCoverImages((current) => ({
+        ...current,
+        [resourceKey]: new URL(data.thumbnail, apiOrigin).toString(),
+      }))
+      setNotice('Cover photo uploaded. Save the resource to apply it.')
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Unable to upload cover photo')
+    } finally {
+      setUploadingResourceCover('')
+    }
   }
 
   const updateResource = (event, resourceId) => {
@@ -537,6 +578,9 @@ function LMSWorkspace() {
                         <h2>Add course resource</h2>
                         <label className="field"><span>Title</span><input className="input" name="title" maxLength="150" required /></label>
                         <RichTextEditor name="description" label="Description" maxLength={2000} />
+                        <label className="field"><span>Book/resource cover photo URL <span className="optional-label">Optional</span></span><input className="input" name="coverImage" type="url" maxLength="2048" value={resourceCoverImages.new || ''} onChange={(event) => setResourceCoverImages((current) => ({ ...current, new: event.target.value }))} /></label>
+                        {can('courses.thumbnail.upload') && <label className="field"><span>Or upload a JPG, PNG, or WEBP cover (5 MB max)</span><input className="input thumbnail-file-input" type="file" accept="image/jpeg,image/png,image/webp" disabled={uploadingResourceCover === 'new'} onChange={(event) => uploadResourceCover(event, 'new')} /></label>}
+                        {resourceCoverImages.new && <img className="resource-cover-image" src={resourceCoverImages.new} alt="Book/resource cover preview" />}
                         <label className="field"><span>Resource type</span><select className="select" value={resourceType} onChange={(event) => setResourceType(event.target.value)}><option value="file">PDF file</option><option value="link">External link</option></select></label>
                         {resourceType === 'file'
                           ? <label className="field"><span>PDF file (up to 10 MB)</span><input className="input" name="file" type="file" accept="application/pdf,.pdf" required /></label>
@@ -548,6 +592,7 @@ function LMSWorkspace() {
                       {items.map((resource) => (
                         <article className="card lms-item" key={resource._id}>
                           <h2>{resource.title}</h2>
+                          {resource.coverImage && <img className="resource-cover-image" src={resource.coverImage} alt={`Cover for ${resource.title}`} />}
                           {resource.description && <RichTextContent content={resource.description} />}
                           {resource.type === 'file'
                             ? can('learning.resources.download') && <button className="text-button" type="button" onClick={() => downloadFile(resource.downloadUrl, resource.file?.originalName)}>Download {resource.file?.originalName || 'PDF file'}</button>
@@ -561,6 +606,10 @@ function LMSWorkspace() {
                                   onClick={() => {
                                     setEditingResourceId(editingResourceId === resource._id ? '' : resource._id)
                                     setEditingResourceType(resource.type)
+                                    setResourceCoverImages((current) => ({
+                                      ...current,
+                                      [resource._id]: resource.coverImage || '',
+                                    }))
                                   }}
                                 >
                                   {editingResourceId === resource._id ? 'Cancel edit' : 'Edit resource'}
@@ -571,6 +620,9 @@ function LMSWorkspace() {
                                 <form className="lms-form" onSubmit={(event) => updateResource(event, resource._id)}>
                                   <label className="field"><span>Title</span><input className="input" name="title" maxLength="150" defaultValue={resource.title} required /></label>
                                   <RichTextEditor key={resource._id} name="description" label="Description" maxLength={2000} defaultValue={resource.description} />
+                                  <label className="field"><span>Book/resource cover photo URL <span className="optional-label">Optional</span></span><input className="input" name="coverImage" type="url" maxLength="2048" value={resourceCoverImages[resource._id] ?? resource.coverImage ?? ''} onChange={(event) => setResourceCoverImages((current) => ({ ...current, [resource._id]: event.target.value }))} /></label>
+                                  {can('courses.thumbnail.upload') && <label className="field"><span>Or upload a replacement cover (5 MB max)</span><input className="input thumbnail-file-input" type="file" accept="image/jpeg,image/png,image/webp" disabled={uploadingResourceCover === resource._id} onChange={(event) => uploadResourceCover(event, resource._id)} /></label>}
+                                  {(resourceCoverImages[resource._id] ?? resource.coverImage) && <img className="resource-cover-image" src={resourceCoverImages[resource._id] ?? resource.coverImage} alt={`Cover preview for ${resource.title}`} />}
                                   <label className="field"><span>Resource type</span><select className="select" value={editingResourceType} onChange={(event) => setEditingResourceType(event.target.value)}><option value="file">PDF file</option><option value="link">External link</option></select></label>
                                   {editingResourceType === 'file'
                                     ? <label className="field"><span>{resource.type === 'file' ? 'Replace PDF (optional, up to 10 MB)' : 'PDF file (up to 10 MB)'}</span><input className="input" name="file" type="file" accept="application/pdf,.pdf" required={resource.type !== 'file'} /></label>

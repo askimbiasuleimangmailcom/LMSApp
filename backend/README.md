@@ -171,6 +171,13 @@ application appearance. Logo uploads and appearance settings are saved in the
 Render backend database; Vercel serves the frontend and does not store or seed
 course records.
 
+Instructors can edit their own courses; Admins and Super Admins can reach every
+course, including archived courses, from course management and edit its lessons.
+Course covers and optional book/resource cover photos
+accept JPG, PNG, or WEBP uploads up to 5 MB. New cover images and PDF learning
+files are stored in MongoDB so they remain available after Render restarts or
+deploys; Vercel uses the configured backend API to upload and serve them.
+
 The four sample course definitions are versioned in `backend/scripts/seed.js`.
 After Render deploys a pushed commit, the production backend automatically runs
 the idempotent seed after connecting to MongoDB; no Render Shell command is
@@ -247,10 +254,11 @@ own. Admins and Super Admins can manage it across courses. Every user can change
 only their own password after confirming the current password.
 
 Assignment submissions and course resources support PDF files up to 10 MB.
-These files are stored outside the public uploads directory and downloaded only
-through authenticated, course-access-checked API routes. Back up
-`backend/private-learning-files` and use persistent shared storage when running
-multiple or replaceable backend instances.
+New files are stored as private MongoDB assets and downloaded only through
+authenticated, course-access-checked API routes. Existing files in
+`backend/private-learning-files` remain readable for local compatibility; back
+up that directory before replacing an older deployment that still relies on
+those files.
 
 ## School class timetable
 

@@ -156,6 +156,7 @@ test('resource descriptions store safe rich text', async (t) => {
       courseId: course._id,
       title: 'Formatted resource',
       description: '<p>Read the <strong>guide</strong>.</p><script>bad()</script>',
+      coverImage: 'https://example.test/guide-cover.jpg',
       type: 'link',
       url: 'https://example.test/guide',
     },
@@ -164,6 +165,7 @@ test('resource descriptions store safe rich text', async (t) => {
   assert.equal(res.statusCode, 201);
   assert.match(createdResource.description, /<strong>guide<\/strong>/);
   assert.doesNotMatch(createdResource.description, /<script|bad\(\)/i);
+  assert.equal(createdResource.coverImage, 'https://example.test/guide-cover.jpg');
 });
 
 test('students without active enrollment cannot view course assignments', async (t) => {

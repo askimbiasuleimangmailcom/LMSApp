@@ -7,7 +7,7 @@ const DiscussionPost = require('../models/DiscussionPost');
 const Enrollment = require('../models/Enrollment');
 const hasCourseAccess = require('../utils/courseAccess');
 const {
-  getLearningFilePath,
+  getLearningFile,
   removeLearningFile,
   storeLearningFile,
 } = require('../services/learningFileService');
@@ -20,6 +20,17 @@ const canManageWorkspace = (user) => isInstructor(user) || isAdmin(user);
 const getFileName = (originalName) => (
   String(originalName || 'course-file.pdf').replace(/[\\/\r\n]/g, '').slice(0, 200) || 'course-file.pdf'
 );
+const validateCoverImage = (value) => {
+  if (typeof value !== 'string' || value.trim().length > 2048) return null;
+  if (!value.trim()) return '';
+  try {
+    const parsed = new URL(value.trim());
+    if (!['http:', 'https:'].includes(parsed.protocol)) return null;
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+};
 
 const getCourseAccess = async (courseId, user, res) => {
   if (!isValidId(courseId)) {
@@ -606,7 +617,7 @@ const createResource = async (req, res, next) => {
       return res.status(403).json({ message: 'Only instructors and administrators can manage resources' });
     }
     const {
-      courseId, title, description = '', type, url = '',
+      courseId, title, description = '', coverImage = '', type, url = '',
     } = req.body || {};
     const course = await getCourseAccess(courseId, req.user, res);
     if (!course) return;
@@ -619,6 +630,10 @@ const createResource = async (req, res, next) => {
     }
     if (!['file', 'link'].includes(type)) {
       return res.status(400).json({ message: 'Choose a PDF file or an external link' });
+    }
+    const safeCoverImage = validateCoverImage(coverImage);
+    if (safeCoverImage === null) {
+      return res.status(400).json({ message: 'Enter a valid HTTP or HTTPS cover image URL' });
     }
     if (type === 'file' && !req.file) {
       return res.status(400).json({ message: 'Select a PDF file to upload' });
@@ -642,6 +657,7 @@ const createResource = async (req, res, next) => {
       instructor: course.instructor,
       title: title.trim(),
       description: safeDescription,
+      coverImage: safeCoverImage,
       type,
       url: safeUrl,
       file: storedFile
@@ -677,7 +693,13 @@ const updateResource = async (req, res, next) => {
     if (!resource) return res.status(404).json({ message: 'Resource not found' });
     const course = await getCourseAccess(String(resource.course), req.user, res);
     if (!course) return;
-    const { title, description, type = resource.type, url } = req.body || {};
+    const {
+      title,
+      description,
+      coverImage,
+      type = resource.type,
+      url,
+    } = req.body || {};
     if (title !== undefined) {
       if (typeof title !== 'string' || !title.trim() || title.trim().length > 150) {
         return res.status(400).json({ message: 'Resource title is required and must be 150 characters or fewer' });
@@ -690,6 +712,13 @@ const updateResource = async (req, res, next) => {
         return res.status(400).json({ message: 'Resource description must be 2,000 characters or fewer' });
       }
       resource.description = safeDescription;
+    }
+    if (coverImage !== undefined) {
+      const safeCoverImage = validateCoverImage(coverImage);
+      if (safeCoverImage === null) {
+        return res.status(400).json({ message: 'Enter a valid HTTP or HTTPS cover image URL' });
+      }
+      resource.coverImage = safeCoverImage;
     }
     if (!['file', 'link'].includes(type)) {
       return res.status(400).json({ message: 'Choose a PDF file or an external link' });
@@ -785,9 +814,16 @@ const downloadResource = async (req, res, next) => {
     }
     const course = await getCourseAccess(String(resource.course), req.user, res);
     if (!course) return;
+    const file = await getLearningFile(resource.file.storageKey);
     res.set('Cache-Control', 'private, no-store');
+    if (file.data) {
+      return res
+        .type('application/pdf')
+        .attachment(resource.file.originalName)
+        .send(file.data);
+    }
     return res.download(
-      getLearningFilePath(resource.file.storageKey),
+      file.path,
       resource.file.originalName,
       (error) => {
         if (error && !res.headersSent) {
@@ -795,7 +831,7 @@ const downloadResource = async (req, res, next) => {
         } else if (error) {
           next(error);
         }
-      },
+      }
     );
   } catch (error) {
     next(error);
@@ -816,9 +852,16 @@ const downloadSubmission = async (req, res, next) => {
     }
     const course = await getCourseAccess(String(submission.course), req.user, res);
     if (!course) return;
+    const file = await getLearningFile(submission.file.storageKey);
     res.set('Cache-Control', 'private, no-store');
+    if (file.data) {
+      return res
+        .type('application/pdf')
+        .attachment(submission.file.originalName)
+        .send(file.data);
+    }
     return res.download(
-      getLearningFilePath(submission.file.storageKey),
+      file.path,
       submission.file.originalName,
       (error) => {
         if (error && !res.headersSent) {
@@ -826,7 +869,7 @@ const downloadSubmission = async (req, res, next) => {
         } else if (error) {
           next(error);
         }
-      },
+      }
     );
   } catch (error) {
     next(error);

@@ -1,7 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const fs = require('node:fs/promises');
-const path = require('node:path');
+const CourseAsset = require('../models/CourseAsset');
 const { storeCourseThumbnail } = require('../services/courseThumbnailService');
 
 const onePixelPng = Buffer.from(
@@ -9,20 +8,19 @@ const onePixelPng = Buffer.from(
   'base64'
 );
 
-test('stores a detected supported thumbnail in the public uploads directory', async (t) => {
-  let thumbnailUrl = '';
-  t.after(async () => {
-    if (thumbnailUrl) {
-      await fs.unlink(path.resolve(__dirname, '..', thumbnailUrl.slice(1)));
-    }
-    await fs.rmdir(path.resolve(__dirname, '..', 'uploads', 'course-thumbnails')).catch((error) => {
-      if (error.code !== 'ENOENT' && error.code !== 'ENOTEMPTY') throw error;
-    });
-  });
+test('stores a detected supported thumbnail in persistent course media storage', async (t) => {
+  const originalCreate = CourseAsset.create;
+  let created;
+  CourseAsset.create = async (input) => {
+    created = input;
+    return { _id: '0123456789abcdef01234567' };
+  };
+  t.after(() => { CourseAsset.create = originalCreate; });
 
-  thumbnailUrl = await storeCourseThumbnail({ buffer: onePixelPng, mimetype: 'image/png' });
-  assert.match(thumbnailUrl, /^\/uploads\/course-thumbnails\/[a-f0-9-]+\.png$/);
-  assert.equal((await fs.stat(path.resolve(__dirname, '..', thumbnailUrl.slice(1)))).isFile(), true);
+  const thumbnailUrl = await storeCourseThumbnail({ buffer: onePixelPng, mimetype: 'image/png' });
+  assert.equal(thumbnailUrl, '/api/courses/media/0123456789abcdef01234567');
+  assert.equal(created.contentType, 'image/png');
+  assert.deepEqual(created.data, onePixelPng);
 });
 
 test('rejects thumbnail content that is not a supported image format', async () => {

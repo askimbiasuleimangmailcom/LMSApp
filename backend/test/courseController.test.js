@@ -1,19 +1,106 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const Course = require('../models/Course');
-const { createCourse, updateCourse } = require('../controllers/courseController');
+const CourseAsset = require('../models/CourseAsset');
+const {
+  createCourse,
+  getAllCourses,
+  getCourseMedia,
+  updateCourse,
+} = require('../controllers/courseController');
 
 const response = () => ({
   statusCode: 200,
   body: null,
+  headers: {},
   status(code) {
     this.statusCode = code;
+    return this;
+  },
+  set(headers) {
+    this.headers = headers;
     return this;
   },
   json(payload) {
     this.body = payload;
     return this;
   },
+  send(payload) {
+    this.body = payload;
+    return this;
+  },
+});
+
+test('course media is served with image type and cross-origin cache headers', async (t) => {
+  const originalFindOne = CourseAsset.findOne;
+  const image = Buffer.from('image bytes');
+  let filter;
+  CourseAsset.findOne = (query) => {
+    filter = query;
+    return {
+      select: async () => ({ contentType: 'image/png', data: image }),
+    };
+  };
+  t.after(() => { CourseAsset.findOne = originalFindOne; });
+
+  const res = response();
+  await getCourseMedia({
+    params: { mediaId: '0123456789abcdef01234567' },
+  }, res, (error) => { throw error; });
+
+  assert.equal(res.headers['Content-Type'], 'image/png');
+  assert.equal(res.headers['Cross-Origin-Resource-Policy'], 'cross-origin');
+  assert.deepEqual(res.body, image);
+  assert.deepEqual(filter.contentType.$in, ['image/jpeg', 'image/png', 'image/webp']);
+});
+
+test('public course media endpoint never serves private PDF assets', async (t) => {
+  const originalFindOne = CourseAsset.findOne;
+  CourseAsset.findOne = () => ({ select: async () => null });
+  t.after(() => { CourseAsset.findOne = originalFindOne; });
+
+  const res = response();
+  await getCourseMedia({
+    params: { mediaId: '0123456789abcdef01234567' },
+  }, res, (error) => { throw error; });
+
+  assert.equal(res.statusCode, 404);
+  assert.equal(res.body.message, 'Course media not found');
+});
+
+test('only platform admins can include archived courses in the course manager list', async (t) => {
+  const originals = {
+    find: Course.find,
+    countDocuments: Course.countDocuments,
+  };
+  const filters = [];
+  Course.find = (filter) => {
+    filters.push(filter);
+    return {
+      select() { return this; },
+      populate() { return this; },
+      sort() { return this; },
+      skip() { return this; },
+      limit: async () => [],
+    };
+  };
+  Course.countDocuments = async () => 0;
+  t.after(() => {
+    Course.find = originals.find;
+    Course.countDocuments = originals.countDocuments;
+  });
+
+  await getAllCourses({
+    user: { role: 'admin', _id: '1123456789abcdef01234567' },
+    query: { includeArchived: 'true' },
+  }, response(), (error) => { throw error; });
+  await getAllCourses({
+    user: { role: 'student', _id: '2123456789abcdef01234567' },
+    query: { includeArchived: 'true' },
+  }, response(), (error) => { throw error; });
+
+  assert.equal(filters[0].status, undefined);
+  assert.deepEqual(filters[1].status, { $ne: 'archived' });
 });
 
 test('course creators can choose paid access when creating a course', async (t) => {

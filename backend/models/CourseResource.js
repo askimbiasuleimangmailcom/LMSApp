@@ -15,6 +15,7 @@ const courseResourceSchema = new mongoose.Schema(
     },
     title: { type: String, required: true, trim: true, maxlength: 150 },
     description: { type: String, trim: true, maxlength: 100000, default: '' },
+    coverImage: { type: String, trim: true, maxlength: 2048, default: '' },
     type: { type: String, enum: ['file', 'link'], required: true },
     url: { type: String, trim: true, default: '' },
     file: {

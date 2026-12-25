@@ -1,9 +1,10 @@
-const crypto = require('node:crypto');
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const CourseAsset = require('../models/CourseAsset');
 
 const fileDirectory = path.resolve(__dirname, '..', 'private-learning-files');
 const fileKeyPattern = /^[a-f0-9-]{36}\.pdf$/i;
+const assetKeyPattern = /^asset:([a-f0-9]{24})$/i;
 
 const validationError = (message) => {
   const error = new Error(message);
@@ -21,10 +22,11 @@ const storeLearningFile = async (file) => {
     throw validationError('The uploaded file must be a valid PDF');
   }
 
-  await fs.mkdir(fileDirectory, { recursive: true });
-  const storageKey = `${crypto.randomUUID()}.pdf`;
-  await fs.writeFile(path.join(fileDirectory, storageKey), file.buffer, { flag: 'wx' });
-  return storageKey;
+  const asset = await CourseAsset.create({
+    contentType: 'application/pdf',
+    data: file.buffer,
+  });
+  return `asset:${asset._id}`;
 };
 
 const getLearningFilePath = (storageKey) => {
@@ -34,7 +36,28 @@ const getLearningFilePath = (storageKey) => {
   return path.join(fileDirectory, storageKey);
 };
 
+const getLearningFile = async (storageKey) => {
+  const assetMatch = typeof storageKey === 'string' && storageKey.match(assetKeyPattern);
+  if (assetMatch) {
+    const asset = await CourseAsset.findById(assetMatch[1]).select('contentType data');
+    if (!asset || asset.contentType !== 'application/pdf') {
+      const error = new Error('Learning file is no longer available');
+      error.statusCode = 404;
+      throw error;
+    }
+    return { data: asset.data };
+  }
+
+  return { path: getLearningFilePath(storageKey) };
+};
+
 const removeLearningFile = async (storageKey) => {
+  const assetMatch = typeof storageKey === 'string' && storageKey.match(assetKeyPattern);
+  if (assetMatch) {
+    await CourseAsset.deleteOne({ _id: assetMatch[1] });
+    return;
+  }
+
   let filePath;
   try {
     filePath = getLearningFilePath(storageKey);
@@ -49,4 +72,4 @@ const removeLearningFile = async (storageKey) => {
   }
 };
 
-module.exports = { getLearningFilePath, removeLearningFile, storeLearningFile };
+module.exports = { getLearningFile, getLearningFilePath, removeLearningFile, storeLearningFile };

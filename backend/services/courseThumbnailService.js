@@ -1,13 +1,5 @@
-const crypto = require('node:crypto');
-const fs = require('node:fs/promises');
-const path = require('node:path');
-
-const thumbnailDirectory = path.resolve(__dirname, '..', 'uploads', 'course-thumbnails');
-const extensionByMime = new Map([
-  ['image/jpeg', 'jpg'],
-  ['image/png', 'png'],
-  ['image/webp', 'webp'],
-]);
+const CourseAsset = require('../models/CourseAsset');
+const supportedMimeTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 const createValidationError = (message) => {
   const error = new Error(message);
@@ -22,15 +14,15 @@ const storeCourseThumbnail = async (file) => {
 
   const { fileTypeFromBuffer } = await import('file-type');
   const detected = await fileTypeFromBuffer(file.buffer);
-  const extension = detected && extensionByMime.get(detected.mime);
-  if (!extension) {
+  if (!detected || !supportedMimeTypes.has(detected.mime)) {
     throw createValidationError('Course thumbnail content must be JPG, PNG, or WEBP');
   }
 
-  await fs.mkdir(thumbnailDirectory, { recursive: true });
-  const filename = `${crypto.randomUUID()}.${extension}`;
-  await fs.writeFile(path.join(thumbnailDirectory, filename), file.buffer, { flag: 'wx' });
-  return `/uploads/course-thumbnails/${filename}`;
+  const asset = await CourseAsset.create({
+    contentType: detected.mime,
+    data: file.buffer,
+  });
+  return `/api/courses/media/${asset._id}`;
 };
 
 module.exports = { storeCourseThumbnail };

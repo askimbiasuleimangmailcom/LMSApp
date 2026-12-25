@@ -1,6 +1,7 @@
 const express = require('express');
 const {
   uploadCourseThumbnail,
+  getCourseMedia,
   createCourse,
   getAllCourses,
   getCourseById,
@@ -16,6 +17,7 @@ const courseThumbnailUpload = require('../middleware/courseThumbnailUpload');
 
 const router = express.Router();
 
+router.get('/media/:mediaId', getCourseMedia);
 router.post('/thumbnail', protect, authorize('instructor'), requirePermission('courses.thumbnail.upload'), courseThumbnailUpload, uploadCourseThumbnail);
 
 router.route('/')

@@ -11,6 +11,8 @@ function InstructorDashboard() {
   const { user, can } = useAuth()
   const isInstructor = user?.role === 'instructor'
   const [courses, setCourses] = useState([])
+  const [page, setPage] = useState(1)
+  const [pagination, setPagination] = useState({ pages: 1, total: 0 })
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(() => can('courses.list'))
 
@@ -19,10 +21,14 @@ function InstructorDashboard() {
 
     let active = true
     api.get('/courses', {
-      params: isInstructor ? { instructor: user._id, limit: 100 } : { limit: 100 },
+      params: isInstructor
+        ? { instructor: user._id, page, limit: 100 }
+        : { page, limit: 100, includeArchived: true },
     })
       .then(({ data }) => {
-        if (active) setCourses(data.courses)
+        if (!active) return
+        setCourses(data.courses)
+        setPagination(data.pagination)
       })
       .catch((requestError) => {
         if (active) setError(requestError.response?.data?.message || 'Unable to load courses')
@@ -32,7 +38,7 @@ function InstructorDashboard() {
       })
 
     return () => { active = false }
-  }, [can, isInstructor, user?._id])
+  }, [can, isInstructor, page, user?._id])
 
   const deleteCourse = async (courseId) => {
     if (!await confirmAction('Delete this course?', { confirmLabel: 'Delete', destructive: true })) return
@@ -40,6 +46,8 @@ function InstructorDashboard() {
     try {
       await api.delete(`/courses/${courseId}`)
       setCourses((current) => current.filter((course) => course._id !== courseId))
+      setPagination((current) => ({ ...current, total: Math.max(current.total - 1, 0) }))
+      if (courses.length === 1 && page > 1) setPage((current) => current - 1)
     } catch (requestError) {
       setError(requestError.response?.data?.message || 'Unable to delete course')
     }
@@ -62,6 +70,11 @@ function InstructorDashboard() {
             </article>
           ))}
         </section>
+        {pagination.pages > 1 && <div className="pagination-controls">
+          <button className="btn btn-secondary" type="button" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Previous</button>
+          <span>Page {page} of {pagination.pages} · {pagination.total} courses</span>
+          <button className="btn btn-secondary" type="button" disabled={page >= pagination.pages} onClick={() => setPage((current) => current + 1)}>Next</button>
+        </div>}
         </div>
       </main>
     </div>
