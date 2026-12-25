@@ -61,12 +61,22 @@ const {
   listTimetable,
   updateTimetableEntry,
 } = require('../controllers/schoolTimetableController');
+const {
+  createPersonalTimetableEntry,
+  deletePersonalTimetableEntry,
+  listPersonalTimetable,
+  updatePersonalTimetableEntry,
+} = require('../controllers/studentPersonalTimetableController');
 
 const router = express.Router();
 const isAdministrator = (user) => ['admin', 'superadmin'].includes(user.role);
 const administratorOnly = (req, res, next) => {
   if (isAdministrator(req.user)) return next();
   return res.status(403).json({ message: 'Access denied for this role' });
+};
+const studentOnly = (req, res, next) => {
+  if (req.user?.role === 'student') return next();
+  return res.status(403).json({ message: 'Personal timetables are available only to the signed-in student' });
 };
 const handle = (action) => async (req, res, next) => {
   try {
@@ -103,6 +113,10 @@ router.delete('/students/:id', administratorOnly, deleteStudent);
 router.post('/classes', administratorOnly, createClass);
 router.patch('/classes/:id', administratorOnly, updateClass);
 router.delete('/classes/:id', administratorOnly, deleteClass);
+router.get('/my-timetable', studentOnly, requirePermission('school.personal-timetable.read'), listPersonalTimetable);
+router.post('/my-timetable', studentOnly, requirePermission('school.personal-timetable.manage'), createPersonalTimetableEntry);
+router.patch('/my-timetable/:entryId', studentOnly, requirePermission('school.personal-timetable.manage'), updatePersonalTimetableEntry);
+router.delete('/my-timetable/:entryId', studentOnly, requirePermission('school.personal-timetable.manage'), deletePersonalTimetableEntry);
 router.get('/timetable', requirePermission('school.timetable.read'), listTimetable);
 router.post('/timetable', requirePermission('school.timetable.manage'), createTimetableEntry);
 router.patch('/timetable/:entryId', requirePermission('school.timetable.manage'), updateTimetableEntry);

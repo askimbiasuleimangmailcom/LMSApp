@@ -27,6 +27,7 @@ test('school branding returns default terminology for older settings documents',
 
   assert.equal(res.body.fieldLabels.organization, 'School');
   assert.equal(res.body.fieldLabels.className, 'Class name');
+  assert.equal(res.body.fieldLabels.grade, 'Form');
   assert.equal(res.body.fieldLabels.termFee, 'Term fee (KES)');
 });
 

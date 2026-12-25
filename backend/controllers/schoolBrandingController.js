@@ -13,7 +13,7 @@ const defaultFieldLabels = {
   classes: 'Classes',
   class: 'Class',
   className: 'Class name',
-  grade: 'Grade',
+  grade: 'Form',
   classTeacher: 'Class teacher',
   studentCapacity: 'Student capacity',
   termFee: 'Term fee (KES)',

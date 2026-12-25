@@ -10,10 +10,12 @@ const schoolResultSchema = new mongoose.Schema(
     maxMarks: { type: Number, required: true, min: 1, default: 100 },
     recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     isDemo: { type: Boolean, default: false },
+    seedKey: { type: String, trim: true, maxlength: 120, default: undefined, select: false },
   },
   { timestamps: true }
 );
 
 schoolResultSchema.index({ student: 1, exam: 1, subject: 1 }, { unique: true });
+schoolResultSchema.index({ seedKey: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('SchoolResult', schoolResultSchema);

@@ -21,10 +21,12 @@ const courseResourceSchema = new mongoose.Schema(
       storageKey: { type: String, default: '' },
       originalName: { type: String, default: '' },
     },
+    seedKey: { type: String, trim: true, maxlength: 120, default: undefined, select: false },
   },
   { timestamps: true }
 );
 
 courseResourceSchema.index({ course: 1, createdAt: -1 });
+courseResourceSchema.index({ seedKey: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('CourseResource', courseResourceSchema);

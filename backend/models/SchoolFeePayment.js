@@ -9,10 +9,12 @@ const schoolFeePaymentSchema = new mongoose.Schema(
     paidAt: { type: Date, default: Date.now },
     recordedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
     isDemo: { type: Boolean, default: false },
+    seedKey: { type: String, trim: true, maxlength: 120, default: undefined, select: false },
   },
   { timestamps: true }
 );
 
 schoolFeePaymentSchema.index({ student: 1, paidAt: -1 });
+schoolFeePaymentSchema.index({ seedKey: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('SchoolFeePayment', schoolFeePaymentSchema);

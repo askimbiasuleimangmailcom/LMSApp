@@ -78,6 +78,7 @@ const courseSchema = new mongoose.Schema(
       enum: ['auto', 'portrait', 'landscape'],
       default: 'auto',
     },
+    seedKey: { type: String, trim: true, maxlength: 120, default: undefined, select: false },
     instructor: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
@@ -119,5 +120,6 @@ const courseSchema = new mongoose.Schema(
 courseSchema.index({ title: 'text', description: 'text' });
 courseSchema.index({ instructor: 1, createdAt: -1 });
 courseSchema.index({ status: 1, createdAt: -1 });
+courseSchema.index({ seedKey: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('Course', courseSchema);

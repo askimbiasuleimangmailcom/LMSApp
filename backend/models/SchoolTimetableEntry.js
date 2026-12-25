@@ -13,10 +13,13 @@ const schoolTimetableEntrySchema = new mongoose.Schema(
     endTime: { type: String, required: true, match: /^([01]\d|2[0-3]):[0-5]\d$/ },
     subject: { type: String, required: true, trim: true, maxlength: 120 },
     location: { type: String, trim: true, maxlength: 250, default: '' },
+    isDemo: { type: Boolean, default: false },
+    seedKey: { type: String, trim: true, maxlength: 120, default: undefined, select: false },
   },
   { timestamps: true }
 );
 
 schoolTimetableEntrySchema.index({ schoolClass: 1, dayOfWeek: 1, startTime: 1 });
+schoolTimetableEntrySchema.index({ seedKey: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('SchoolTimetableEntry', schoolTimetableEntrySchema);

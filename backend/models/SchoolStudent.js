@@ -14,6 +14,7 @@ const schoolStudentSchema = new mongoose.Schema(
     address: { type: String, trim: true, maxlength: 240, default: '' },
     isActive: { type: Boolean, default: true },
     isDemo: { type: Boolean, default: false },
+    seedKey: { type: String, trim: true, maxlength: 120, default: undefined, select: false },
   },
   { timestamps: true }
 );
@@ -24,5 +25,6 @@ schoolStudentSchema.index(
   { user: 1 },
   { unique: true, sparse: true }
 );
+schoolStudentSchema.index({ seedKey: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('SchoolStudent', schoolStudentSchema);

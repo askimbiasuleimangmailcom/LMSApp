@@ -3,6 +3,7 @@ const AssignmentSubmission = require('../models/AssignmentSubmission');
 const CourseEvent = require('../models/CourseEvent');
 const CourseResource = require('../models/CourseResource');
 const DiscussionPost = require('../models/DiscussionPost');
+const StudentPersonalTimetableEntry = require('../models/StudentPersonalTimetableEntry');
 const { removeLearningFile } = require('./learningFileService');
 
 const removeFiles = async (documents) => {
@@ -36,16 +37,18 @@ const removeStudentLearningData = async (studentId) => {
     DiscussionPost.find({ author: studentId }).select('_id').lean(),
   ]);
   const postIds = posts.map((post) => post._id);
-  const [submissionResult, postResult] = await Promise.all([
+  const [submissionResult, postResult, timetableResult] = await Promise.all([
     AssignmentSubmission.deleteMany({ student: studentId }),
     postIds.length
       ? DiscussionPost.deleteMany({ $or: [{ author: studentId }, { parent: { $in: postIds } }] })
       : Promise.resolve({ deletedCount: 0 }),
+    StudentPersonalTimetableEntry.deleteMany({ student: studentId }),
   ]);
   await removeFiles(submissions);
   return {
     submissions: submissionResult.deletedCount,
     discussionPosts: postResult.deletedCount,
+    personalTimetableEntries: timetableResult.deletedCount,
   };
 };
 

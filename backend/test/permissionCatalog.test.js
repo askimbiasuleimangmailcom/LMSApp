@@ -43,6 +43,17 @@ test('school timetable permissions allow students to view and assigned staff to 
   assert.equal(superadmin['school.timetable.manage'], true);
 });
 
+test('personal timetable permissions are limited to student accounts by default', () => {
+  const student = getRoleDefaults('student');
+  const instructor = getRoleDefaults('instructor');
+  const admin = getRoleDefaults('admin');
+
+  assert.equal(student['school.personal-timetable.read'], true);
+  assert.equal(student['school.personal-timetable.manage'], true);
+  assert.equal(instructor['school.personal-timetable.manage'], false);
+  assert.equal(admin['school.personal-timetable.manage'], false);
+});
+
 test('Super Admin has every catalog permission and cannot be restricted by saved settings', () => {
   const permissions = getRoleDefaults('superadmin');
   const savedPermissions = Object.fromEntries(

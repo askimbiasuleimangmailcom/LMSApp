@@ -183,6 +183,29 @@ later starts make no course changes. An active Super Admin must exist when the
 backend starts; otherwise it logs the seeding error and continues serving the
 API.
 
+### High-school school records and LMS content
+
+The high-school dataset is a separate, manual seed. It creates Forms 1-4 with
+30 school-register student records per form, weekly timetables, attendance,
+results, fee-ledger entries, and original secondary-subject course materials
+with assignments, events, resources, discussions, and announcements. It does
+not create student login accounts or payment-gateway transactions. Staff-owned
+records are attributed to existing active staff accounts.
+
+Run it only after confirming that `backend/.env` points to the intended
+database and that you have a current backup:
+
+```powershell
+cd C:\LMSApp\backend
+npm run seed:school
+```
+
+This command is not run automatically during deployment. Its keyed upserts are
+safe to repeat and it does not overwrite existing user-owned course content.
+After the new high-school records are written, it removes old `isDemo` classes
+named `Demo Grade 1` through `Demo Grade 3` only when their associated students
+and records are also clearly marked as seed data and no student login is linked.
+
 ## Account profiles
 
 Student registration collects first name, last name, email, phone number, and
@@ -239,11 +262,17 @@ class ownership checks, not only by the interface. A class cannot be deleted
 while students or timetable periods still refer to it. Overlapping periods in
 the same class are rejected.
 
+Students can also create a private weekly study planner in the same tab. They
+can view, edit, or delete only their own personal entries; these never modify
+the official class timetable. Personal periods cannot overlap for that student,
+and the endpoints are restricted to the student role with separate read/manage
+permissions.
+
 Kimbi's **Timetable draft** task is available to instructors and administrators.
 It produces an editable suggestion only; staff must review and enter approved
 periods in the School Management timetable. Students may ask the learning
-assistant for a personal study plan, but cannot create or change official class
-timetables.
+assistant for study suggestions, then add appropriate periods to their personal
+planner. Students cannot create or change official class timetables.
 
 ## Two-factor authentication
 

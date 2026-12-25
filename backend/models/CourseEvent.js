@@ -18,10 +18,12 @@ const courseEventSchema = new mongoose.Schema(
     startsAt: { type: Date, required: true },
     endsAt: { type: Date, default: null },
     location: { type: String, trim: true, maxlength: 250, default: '' },
+    seedKey: { type: String, trim: true, maxlength: 120, default: undefined, select: false },
   },
   { timestamps: true }
 );
 
 courseEventSchema.index({ course: 1, startsAt: 1 });
+courseEventSchema.index({ seedKey: 1 }, { unique: true, sparse: true });
 
 module.exports = mongoose.model('CourseEvent', courseEventSchema);

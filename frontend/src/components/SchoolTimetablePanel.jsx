@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import api from '../services/api.js'
 import { confirmAction } from '../services/actionFeedback.js'
 import { useAuth } from '../context/useAuth.js'
+import SchoolModal from './SchoolModal.jsx'
 
 const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const errorMessage = (error) => error.response?.data?.message || 'Unable to complete the request.'
@@ -17,6 +18,11 @@ function SchoolTimetablePanel({ classes }) {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
+
+  const closeForm = useCallback(() => {
+    setFormOpen(false)
+    setEditingEntry(null)
+  }, [])
 
   useEffect(() => {
     let active = true
@@ -103,8 +109,12 @@ function SchoolTimetablePanel({ classes }) {
             type="button"
             disabled={!classes.length}
             onClick={() => {
+              if (formOpen && !editingEntry) {
+                closeForm()
+                return
+              }
               setEditingEntry(null)
-              setFormOpen((current) => !current)
+              setFormOpen(true)
               setError('')
             }}
           >{formOpen && !editingEntry ? 'Close form' : 'Add period'}</button>
@@ -115,48 +125,55 @@ function SchoolTimetablePanel({ classes }) {
       {notice && <p className="school-notice" role="status">{notice}</p>}
 
       {canManage && formOpen && (
-        <form className="school-form-grid" onSubmit={submitEntry} key={editingEntry?._id || 'new-entry'}>
-          <label className="field">
-            <span>Class</span>
-            <select className="select" name="classId" defaultValue={editingEntry?.schoolClass?._id || classes[0]?._id || ''} required>
-              <option value="" disabled>Choose a class</option>
-              {classes.map((schoolClass) => (
-                <option key={schoolClass._id} value={schoolClass._id}>{schoolClass.name}</option>
-              ))}
-            </select>
-          </label>
-          <label className="field">
-            <span>Day</span>
-            <select className="select" name="dayOfWeek" defaultValue={String(editingEntry?.dayOfWeek ?? 1)} required>
-              {days.map((day, index) => <option value={index} key={day}>{day}</option>)}
-            </select>
-          </label>
-          <label className="field">
-            <span>Subject or activity</span>
-            <input className="input" name="subject" maxLength="120" defaultValue={editingEntry?.subject || ''} required />
-          </label>
-          <label className="field">
-            <span>Starts</span>
-            <input className="input" name="startTime" type="time" defaultValue={editingEntry?.startTime || '08:00'} required />
-          </label>
-          <label className="field">
-            <span>Ends</span>
-            <input className="input" name="endTime" type="time" defaultValue={editingEntry?.endTime || '08:40'} required />
-          </label>
-          <label className="field">
-            <span>Room or location (optional)</span>
-            <input className="input" name="location" maxLength="250" defaultValue={editingEntry?.location || ''} />
-          </label>
-          <div className="school-form-actions">
-            <button className="btn btn-secondary" type="button" onClick={() => {
-              setFormOpen(false)
-              setEditingEntry(null)
-            }}>Cancel</button>
-            <button className="btn btn-primary" type="submit" disabled={saving || !classes.length}>
-              {saving ? 'Saving…' : editingEntry ? 'Save changes' : 'Add period'}
-            </button>
-          </div>
-        </form>
+        <SchoolModal
+          onClose={closeForm}
+          title={editingEntry ? 'Edit timetable period' : 'Add timetable period'}
+        >
+          <section className="card school-form-panel">
+            <div className="school-panel-heading">
+              <div><h2>{editingEntry ? 'Edit timetable period' : 'Add timetable period'}</h2><p>Changes are saved to the class timetable.</p></div>
+            </div>
+            <form className="school-form-grid" onSubmit={submitEntry} key={editingEntry?._id || 'new-entry'}>
+              <label className="field">
+                <span>Class</span>
+                <select className="select" name="classId" defaultValue={editingEntry?.schoolClass?._id || classes[0]?._id || ''} required>
+                  <option value="" disabled>Choose a class</option>
+                  {classes.map((schoolClass) => (
+                    <option key={schoolClass._id} value={schoolClass._id}>{schoolClass.name}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="field">
+                <span>Day</span>
+                <select className="select" name="dayOfWeek" defaultValue={String(editingEntry?.dayOfWeek ?? 1)} required>
+                  {days.map((day, index) => <option value={index} key={day}>{day}</option>)}
+                </select>
+              </label>
+              <label className="field">
+                <span>Subject or activity</span>
+                <input className="input" name="subject" maxLength="120" defaultValue={editingEntry?.subject || ''} required />
+              </label>
+              <label className="field">
+                <span>Starts</span>
+                <input className="input" name="startTime" type="time" defaultValue={editingEntry?.startTime || '08:00'} required />
+              </label>
+              <label className="field">
+                <span>Ends</span>
+                <input className="input" name="endTime" type="time" defaultValue={editingEntry?.endTime || '08:40'} required />
+              </label>
+              <label className="field">
+                <span>Room or location (optional)</span>
+                <input className="input" name="location" maxLength="250" defaultValue={editingEntry?.location || ''} />
+              </label>
+              <div className="school-form-actions">
+                <button className="btn btn-secondary" type="button" onClick={closeForm}>Cancel</button>
+                <button className="btn btn-primary" type="submit" disabled={saving || !classes.length}>
+                  {saving ? 'Saving…' : editingEntry ? 'Save changes' : 'Add period'}
+                </button>
+              </div>
+            </form>
+          </section>
+        </SchoolModal>
       )}
 
       {classes.length > 1 && (
