@@ -11,6 +11,16 @@ function BrandingSettingsPanel() {
   const [globalBackgroundColor, setGlobalBackgroundColor] = useState('')
   const [globalTextColor, setGlobalTextColor] = useState('')
   const [logoUrl, setLogoUrl] = useState('')
+  const [schoolName, setSchoolName] = useState('LMS')
+  const [schoolAddress, setSchoolAddress] = useState('')
+  const [contactEmail, setContactEmail] = useState('')
+  const [contactPhone, setContactPhone] = useState('')
+  const [landingEyebrow, setLandingEyebrow] = useState('')
+  const [landingTitle, setLandingTitle] = useState('')
+  const [landingDescription, setLandingDescription] = useState('')
+  const [landingImageUrl, setLandingImageUrl] = useState('')
+  const [landingImageFile, setLandingImageFile] = useState(null)
+  const landingImageInput = useRef(null)
   const [accounts, setAccounts] = useState([])
   const [search, setSearch] = useState('')
   const [selectedAccount, setSelectedAccount] = useState('')
@@ -38,6 +48,14 @@ function BrandingSettingsPanel() {
         setGlobalBackgroundColor(brandingResponse.data.backgroundColor || '')
         setGlobalTextColor(brandingResponse.data.textColor || '')
         setLogoUrl(brandingResponse.data.logoUrl || '')
+        setSchoolName(brandingResponse.data.schoolName || 'LMS')
+        setSchoolAddress(brandingResponse.data.schoolAddress || '')
+        setContactEmail(brandingResponse.data.contactEmail || '')
+        setContactPhone(brandingResponse.data.contactPhone || '')
+        setLandingEyebrow(brandingResponse.data.landingEyebrow || '')
+        setLandingTitle(brandingResponse.data.landingTitle || '')
+        setLandingDescription(brandingResponse.data.landingDescription || '')
+        setLandingImageUrl(brandingResponse.data.landingImageUrl || '')
         setAccounts(usersResponse.data.users)
         setError('')
       })
@@ -92,12 +110,30 @@ function BrandingSettingsPanel() {
         primaryColor: globalColor,
         backgroundColor: globalBackgroundColor || null,
         textColor: globalTextColor || null,
+        schoolName,
+        schoolAddress,
+        contactEmail,
+        contactPhone,
+        landingEyebrow,
+        landingTitle,
+        landingDescription,
+        logoUrl: logoUrl || '',
+        landingImageUrl: landingImageUrl || '',
       })
       setGlobalColor(data.primaryColor)
       setGlobalBackgroundColor(data.backgroundColor || '')
       setGlobalTextColor(data.textColor || '')
+      setSchoolName(data.schoolName || 'LMS')
+      setSchoolAddress(data.schoolAddress || '')
+      setContactEmail(data.contactEmail || '')
+      setContactPhone(data.contactPhone || '')
+      setLandingEyebrow(data.landingEyebrow || '')
+      setLandingTitle(data.landingTitle || '')
+      setLandingDescription(data.landingDescription || '')
+      setLogoUrl(data.logoUrl || '')
+      setLandingImageUrl(data.landingImageUrl || '')
       await refreshBranding()
-      setNotice('Application colors updated.')
+      setNotice('School identity, landing content, and application appearance updated.')
     } catch (requestError) {
       setError(errorMessage(requestError, 'Unable to update application colors'))
     } finally {
@@ -174,6 +210,79 @@ function BrandingSettingsPanel() {
     }
   }
 
+  const saveLogoUrl = async () => {
+    setSavingLogo(true)
+    setError('')
+    setNotice('')
+    try {
+      const { data } = await api.patch('/branding', { logoUrl: logoUrl.trim() })
+      setLogoUrl(data.logoUrl || '')
+      await refreshBranding()
+      setNotice(data.logoUrl ? 'School logo URL updated.' : 'School logo URL removed.')
+    } catch (requestError) {
+      setError(errorMessage(requestError, 'Unable to update the school logo URL'))
+    } finally {
+      setSavingLogo(false)
+    }
+  }
+
+  const uploadLandingImage = async (event) => {
+    event.preventDefault()
+    if (!landingImageFile) {
+      setError('Choose a JPG, PNG, or WEBP landing image first.')
+      return
+    }
+    const formData = new FormData()
+    formData.append('image', landingImageFile)
+    setSavingLogo(true)
+    setError('')
+    setNotice('')
+    try {
+      const { data } = await api.post('/branding/landing-image', formData)
+      setLandingImageUrl(data.landingImageUrl)
+      setLandingImageFile(null)
+      if (landingImageInput.current) landingImageInput.current.value = ''
+      await refreshBranding()
+      setNotice(data.warning || 'Landing page image updated.')
+    } catch (requestError) {
+      setError(errorMessage(requestError, 'Unable to upload the landing page image'))
+    } finally {
+      setSavingLogo(false)
+    }
+  }
+
+  const removeLandingImage = async () => {
+    setSavingLogo(true)
+    setError('')
+    setNotice('')
+    try {
+      await api.delete('/branding/landing-image')
+      setLandingImageUrl('')
+      await refreshBranding()
+      setNotice('Default landing preview restored.')
+    } catch (requestError) {
+      setError(errorMessage(requestError, 'Unable to remove the landing page image'))
+    } finally {
+      setSavingLogo(false)
+    }
+  }
+
+  const saveLandingImageUrl = async () => {
+    setSavingLogo(true)
+    setError('')
+    setNotice('')
+    try {
+      const { data } = await api.patch('/branding', { landingImageUrl: landingImageUrl.trim() })
+      setLandingImageUrl(data.landingImageUrl || '')
+      await refreshBranding()
+      setNotice(data.landingImageUrl ? 'Landing image URL updated.' : 'Landing image URL removed.')
+    } catch (requestError) {
+      setError(errorMessage(requestError, 'Unable to update the landing image URL'))
+    } finally {
+      setSavingLogo(false)
+    }
+  }
+
   if (loading) return <div className="empty-state">Loading branding settings...</div>
 
   return (
@@ -185,9 +294,20 @@ function BrandingSettingsPanel() {
       <form className="card branding-settings-card" onSubmit={saveGlobalAppearance}>
         <div className="users-panel-heading">
           <div>
-            <h2>Application-wide appearance</h2>
-            <p>These colors apply to every account unless an account has its own appearance overrides.</p>
+            <h2>School identity, landing page, and application colors</h2>
+            <p>Control the school name, contact details, public landing copy, and application-wide appearance.</p>
           </div>
+        </div>
+        <div className="branding-identity-grid">
+          <label className="field"><span>School name</span><input className="input" value={schoolName} maxLength="100" onChange={(event) => setSchoolName(event.target.value)} /></label>
+          <label className="field"><span>Contact email</span><input className="input" type="email" value={contactEmail} maxLength="254" onChange={(event) => setContactEmail(event.target.value)} /></label>
+          <label className="field"><span>Contact phone</span><input className="input" value={contactPhone} maxLength="40" onChange={(event) => setContactPhone(event.target.value)} /></label>
+          <label className="field field-span-two"><span>School address</span><input className="input" value={schoolAddress} maxLength="240" onChange={(event) => setSchoolAddress(event.target.value)} /></label>
+        </div>
+        <div className="branding-identity-grid">
+          <label className="field"><span>Landing eyebrow</span><input className="input" value={landingEyebrow} maxLength="80" onChange={(event) => setLandingEyebrow(event.target.value)} /></label>
+          <label className="field field-span-two"><span>Landing title</span><input className="input" value={landingTitle} maxLength="180" onChange={(event) => setLandingTitle(event.target.value)} /></label>
+          <label className="field field-span-two"><span>Landing description</span><textarea className="textarea" value={landingDescription} maxLength="500" rows="3" onChange={(event) => setLandingDescription(event.target.value)} /></label>
         </div>
         <label className="branding-color-field">
           <span>Primary application color</span>
@@ -242,10 +362,21 @@ function BrandingSettingsPanel() {
       <form className="card branding-settings-card" onSubmit={uploadLogo}>
         <div className="users-panel-heading">
           <div>
-            <h2>Application logo</h2>
-            <p>Upload a JPG, PNG, or WEBP image up to 5 MB. It will appear on sign-in and registration screens.</p>
+            <h2>School logo</h2>
+            <p>Upload JPG, PNG, WEBP, GIF, or AVIF up to 5 MB, or enter an image URL. The logo appears at the top of every page and on sign-in and registration screens.</p>
           </div>
         </div>
+        <label className="field">
+          <span>Logo URL</span>
+          <input
+            className="input"
+            type="url"
+            value={logoUrl}
+            maxLength="500"
+            onChange={(event) => setLogoUrl(event.target.value)}
+            placeholder="https://example.com/logo.png"
+          />
+        </label>
         <div className="branding-logo-preview">
           <img
             src={getUploadedAssetUrl(logoUrl) || '/Icons.png'}
@@ -259,17 +390,69 @@ function BrandingSettingsPanel() {
             className="input branding-file-input"
             type="file"
             ref={logoInput}
-            accept="image/jpeg,image/png,image/webp"
+            accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
             onChange={(event) => setLogoFile(event.target.files?.[0] || null)}
           />
         </label>
         <div className="branding-actions">
+          <button className="btn btn-secondary" type="button" disabled={savingLogo} onClick={saveLogoUrl}>
+            {savingLogo ? 'Saving...' : 'Save logo URL'}
+          </button>
           <button className="btn btn-primary" type="submit" disabled={savingLogo}>
             {savingLogo ? 'Uploading...' : 'Upload logo'}
           </button>
           {logoUrl && (
             <button className="btn btn-secondary" type="button" disabled={savingLogo} onClick={resetLogo}>
-              Restore default logo
+              Remove logo
+            </button>
+          )}
+        </div>
+      </form>
+
+      <form className="card branding-settings-card" onSubmit={uploadLandingImage}>
+        <div className="users-panel-heading">
+          <div>
+            <h2>Landing page image</h2>
+            <p>Upload JPG, PNG, WEBP, GIF, or AVIF up to 5 MB, or enter an image URL. It replaces the visual preview on the public home page.</p>
+          </div>
+        </div>
+        <label className="field">
+          <span>Landing image URL</span>
+          <input
+            className="input"
+            type="url"
+            value={landingImageUrl}
+            maxLength="500"
+            onChange={(event) => setLandingImageUrl(event.target.value)}
+            placeholder="https://example.com/campus.jpg"
+          />
+        </label>
+        {landingImageUrl && (
+          <div className="branding-logo-preview">
+            <img src={getUploadedAssetUrl(landingImageUrl)} alt="Current landing page" />
+            <span>Current custom landing image</span>
+          </div>
+        )}
+        <label className="field">
+          <span>Choose a landing image</span>
+          <input
+            className="input branding-file-input"
+            type="file"
+            ref={landingImageInput}
+            accept="image/jpeg,image/png,image/webp,image/gif,image/avif"
+            onChange={(event) => setLandingImageFile(event.target.files?.[0] || null)}
+          />
+        </label>
+        <div className="branding-actions">
+          <button className="btn btn-secondary" type="button" disabled={savingLogo} onClick={saveLandingImageUrl}>
+            {savingLogo ? 'Saving...' : 'Save image URL'}
+          </button>
+          <button className="btn btn-primary" type="submit" disabled={savingLogo}>
+            {savingLogo ? 'Uploading...' : 'Upload landing image'}
+          </button>
+          {landingImageUrl && (
+            <button className="btn btn-secondary" type="button" disabled={savingLogo} onClick={removeLandingImage}>
+              Remove image
             </button>
           )}
         </div>

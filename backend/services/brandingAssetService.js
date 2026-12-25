@@ -3,10 +3,14 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 
 const logoDirectory = path.resolve(__dirname, '..', 'uploads', 'branding');
+const landingImageDirectory = path.resolve(__dirname, '..', 'uploads', 'branding-landing');
+const schoolLogoDirectory = path.resolve(__dirname, '..', 'uploads', 'school-branding');
 const extensionByMime = new Map([
   ['image/jpeg', 'jpg'],
   ['image/png', 'png'],
   ['image/webp', 'webp'],
+  ['image/gif', 'gif'],
+  ['image/avif', 'avif'],
 ]);
 
 const createValidationError = (message) => {
@@ -15,7 +19,7 @@ const createValidationError = (message) => {
   return error;
 };
 
-const storeBrandLogo = async (file) => {
+const storeLogo = async (file, directory, urlPrefix) => {
   if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.length > 5 * 1024 * 1024) {
     throw createValidationError('Logo image must be 5 MB or smaller');
   }
@@ -23,24 +27,32 @@ const storeBrandLogo = async (file) => {
   const detected = await fileTypeFromBuffer(file.buffer);
   const extension = detected && extensionByMime.get(detected.mime);
   if (!extension) {
-    throw createValidationError('Logo content must be JPG, PNG, or WEBP');
+    throw createValidationError('Logo content must be JPG, PNG, WEBP, GIF, or AVIF');
   }
 
-  await fs.mkdir(logoDirectory, { recursive: true });
+  await fs.mkdir(directory, { recursive: true });
   const filename = `${crypto.randomUUID()}.${extension}`;
-  await fs.writeFile(path.join(logoDirectory, filename), file.buffer, { flag: 'wx' });
-  return `/uploads/branding/${filename}`;
+  await fs.writeFile(path.join(directory, filename), file.buffer, { flag: 'wx' });
+  return `${urlPrefix}/${filename}`;
 };
 
-const removeBrandLogo = async (logoUrl) => {
-  if (typeof logoUrl !== 'string' || !/^\/uploads\/branding\/[a-f0-9-]+\.(jpg|png|webp)$/i.test(logoUrl)) {
+const removeLogo = async (logoUrl, directory, urlPrefix) => {
+  const escapedPrefix = urlPrefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (typeof logoUrl !== 'string' || !new RegExp(`^${escapedPrefix}/[a-f0-9-]+\\.(jpg|png|webp|gif|avif)$`, 'i').test(logoUrl)) {
     return;
   }
   try {
-    await fs.unlink(path.join(logoDirectory, path.basename(logoUrl)));
+    await fs.unlink(path.join(directory, path.basename(logoUrl)));
   } catch (error) {
     if (error.code !== 'ENOENT') throw error;
   }
 };
 
-module.exports = { removeBrandLogo, storeBrandLogo };
+const storeBrandLogo = (file) => storeLogo(file, logoDirectory, '/uploads/branding');
+const removeBrandLogo = (logoUrl) => removeLogo(logoUrl, logoDirectory, '/uploads/branding');
+const storeBrandLandingImage = (file) => storeLogo(file, landingImageDirectory, '/uploads/branding-landing');
+const removeBrandLandingImage = (logoUrl) => removeLogo(logoUrl, landingImageDirectory, '/uploads/branding-landing');
+const storeSchoolBrandLogo = (file) => storeLogo(file, schoolLogoDirectory, '/uploads/school-branding');
+const removeSchoolBrandLogo = (logoUrl) => removeLogo(logoUrl, schoolLogoDirectory, '/uploads/school-branding');
+
+module.exports = { removeBrandLandingImage, removeBrandLogo, removeSchoolBrandLogo, storeBrandLandingImage, storeBrandLogo, storeSchoolBrandLogo };

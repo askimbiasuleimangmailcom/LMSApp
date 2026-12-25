@@ -8,11 +8,13 @@ import { useAuth } from '../context/useAuth.js'
 import UserAvatar from '../components/UserAvatar.jsx'
 import RichTextContent from '../components/RichTextContent.jsx'
 import { recordRecentCourse } from '../services/recentCourses.js'
+import { useAppearance } from '../context/useAppearance.js'
 
 function CourseDetails() {
   const { id } = useParams()
   const navigate = useNavigate()
   const { isAuthenticated, user, can } = useAuth()
+  const { branding } = useAppearance()
   const [course, setCourse] = useState(null)
   const [loading, setLoading] = useState(true)
   const [message, setMessage] = useState('')
@@ -175,7 +177,7 @@ function CourseDetails() {
         <div className="container">
           <div className="detail-hero card">
             <div className="detail-copy"><p className="eyebrow">{course.status === 'archived' ? 'Archived course' : 'Featured course'}</p><h1>{course.title}</h1><RichTextContent content={course.description} /><div className="detail-meta">{course.instructor && <span>Instructor: <strong>{course.instructor.name}</strong></span>}<span>{lessonCount} lessons</span><span>{durationLabel}</span></div></div>
-            {course.thumbnail ? <CourseThumbnail thumbnail={course.thumbnail} orientation={course.thumbnailOrientation} alt="" /> : <div className="detail-cover-fallback">LMS</div>}
+            {course.thumbnail ? <CourseThumbnail thumbnail={course.thumbnail} orientation={course.thumbnailOrientation} alt="" /> : <div className="detail-cover-fallback">{branding.schoolName || 'LMS'}</div>}
           </div>
           <div className="detail-content">
             <div className="detail-main">

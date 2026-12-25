@@ -4,11 +4,6 @@ const Course = require('../models/Course');
 const Enrollment = require('../models/Enrollment');
 const { getProviders, generate } = require('../controllers/aiController');
 
-test('Microsoft Copilot SDK can be loaded by the backend', async () => {
-  const { CopilotClient } = await import('@microsoft/copilot-sdk');
-  assert.equal(typeof CopilotClient, 'function');
-});
-
 const request = (role, body) => ({
   user: { _id: 'student-or-instructor-id', role },
   body,

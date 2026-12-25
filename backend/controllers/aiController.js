@@ -6,11 +6,8 @@ const AIConversation = require('../models/AIConversation');
 const AIMessage = require('../models/AIMessage');
 const hasCourseAccess = require('../utils/courseAccess');
 
-let copilotClientPromise;
-
 const availableProviders = () => [
   { id: 'gemini', name: 'Kimbi', available: Boolean(process.env.GEMINI_API_KEY) },
-  { id: 'copilot', name: 'Copilot', available: Boolean(process.env.COPILOT_GITHUB_TOKEN) },
   { id: 'claude', name: 'Claude', available: Boolean(process.env.ANTHROPIC_API_KEY) },
 ];
 
@@ -56,54 +53,11 @@ const generateWithClaude = async (prompt, systemInstruction) => {
     .join('\n');
 };
 
-const getCopilotClient = () => {
-  if (!copilotClientPromise) {
-    copilotClientPromise = import('@microsoft/copilot-sdk')
-      .then(async ({ CopilotClient }) => {
-        const client = new CopilotClient({
-          mode: 'empty',
-          github: {
-            token: process.env.COPILOT_GITHUB_TOKEN,
-            useLoggedInUser: false,
-          },
-        });
-        await client.start();
-        return client;
-      })
-      .catch((error) => {
-        copilotClientPromise = undefined;
-        throw error;
-      });
-  }
-  return copilotClientPromise;
-};
-
-const stopCopilotClient = async () => {
-  if (!copilotClientPromise) return;
-  const client = await copilotClientPromise;
-  copilotClientPromise = undefined;
-  await client.stop();
-};
-
-const generateWithCopilot = async (prompt, systemInstruction) => {
-  const client = await getCopilotClient();
-  const session = await client.createSession({
-    model: process.env.COPILOT_MODEL || 'auto',
-    systemMessage: { mode: 'append', content: systemInstruction },
-  });
-
-  try {
-    const response = await session.sendAndWait({ prompt }, 90000);
-    return response?.data.content || '';
-  } finally {
-    await session.disconnect();
-  }
-};
 
 const generateWithProvider = async (provider, prompt, systemInstruction) => {
   if (provider === 'gemini') return generateWithGemini(prompt, systemInstruction);
   if (provider === 'claude') return generateWithClaude(prompt, systemInstruction);
-  if (provider === 'copilot') return generateWithCopilot(prompt, systemInstruction);
+  if (provider === 'copilot') return generateWithGemini(prompt, systemInstruction);
   throw new Error('Unsupported AI provider');
 };
 
@@ -413,4 +367,4 @@ const generate = async (req, res, next) => {
   }
 };
 
-module.exports = { getProviders, generate, stopCopilotClient };
+module.exports = { getProviders, generate };

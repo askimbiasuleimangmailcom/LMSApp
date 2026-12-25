@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import Navbar from '../components/Navbar.jsx'
 import { useAuth } from '../context/useAuth.js'
 import api from '../services/api.js'
+import { confirmAction } from '../services/actionFeedback.js'
+import { useAppearance } from '../context/useAppearance.js'
 
 const audienceOptions = [
   ['all', 'Everyone', 'announcements.audience.all'],
@@ -20,6 +22,7 @@ const audienceLabel = (audiences) => audiences.includes('all')
 
 function Announcements() {
   const { user, can } = useAuth()
+  const { branding } = useAppearance()
   const [announcements, setAnnouncements] = useState([])
   const [title, setTitle] = useState('')
   const [body, setBody] = useState('')
@@ -115,7 +118,7 @@ function Announcements() {
   }
 
   const deleteAnnouncement = async (announcement) => {
-    if (!window.confirm(`Delete “${announcement.title}”?`)) return
+    if (!await confirmAction(`Delete “${announcement.title}”?`, { confirmLabel: 'Delete', destructive: true })) return
     setError('')
     setNotice('')
     try {
@@ -209,7 +212,7 @@ function Announcements() {
                 </div>
                 <p className="announcement-body">{announcement.body}</p>
                 <div className="announcement-meta">
-                  <span>{announcement.author?.name || 'LMS team'}{announcement.author?.role ? ` · ${announcement.author.role}` : ''}</span>
+                  <span>{announcement.author?.name || `${branding.schoolName || 'LMS'} team`}{announcement.author?.role ? ` · ${announcement.author.role}` : ''}</span>
                   <time dateTime={announcement.createdAt}>{new Date(announcement.createdAt).toLocaleString()}</time>
                 </div>
                 <div className="announcement-card-actions">

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { Link } from 'react-router-dom'
 import api from '../services/api.js'
 import Navbar from '../components/Navbar.jsx'
@@ -8,6 +9,7 @@ import { useAuth } from '../context/useAuth.js'
 import UserAvatar from '../components/UserAvatar.jsx'
 import AdminPermissionsPanel from '../components/AdminPermissionsPanel.jsx'
 import BrandingSettingsPanel from '../components/BrandingSettingsPanel.jsx'
+import { confirmAction, promptAction } from '../services/actionFeedback.js'
 
 const availableRoles = ['student', 'instructor', 'admin', 'superadmin']
 const roleLabel = (role) => role === 'superadmin'
@@ -46,8 +48,9 @@ function AdminActionFeedback({ error, notice, onDismiss }) {
 
 function AdminDashboard() {
   const { user: currentUser, can } = useAuth()
+  const [searchParams, setSearchParams] = useSearchParams()
   const isSuperAdmin = currentUser?.role === 'superadmin'
-  const [selectedTab, setSelectedTab] = useState('')
+  const selectedTab = searchParams.get('tab') || ''
   const activeTab = selectedTab || (isSuperAdmin || can('admin.metrics.read') ? 'overview' : 'users')
   const pageTitle = isSuperAdmin && activeTab === 'overview'
     ? 'Super Admin console dashboard'
@@ -114,7 +117,9 @@ function AdminDashboard() {
                 key={id}
                 type="button"
                 aria-current={activeTab === id ? 'page' : undefined}
-                onClick={() => setSelectedTab(id)}
+                onClick={() => {
+                  setSearchParams({ tab: id })
+                }}
               >
                 {label}
               </button>
@@ -286,8 +291,8 @@ function UsersPanel({ currentUser, isSuperAdmin, can }) {
   }
 
   const deleteAccount = async (targetUser) => {
-    if (!window.confirm(`Permanently delete ${targetUser.email}? A student’s enrollments and progress will also be removed.`)) return
-    if (window.prompt('Type DELETE to confirm permanent account deletion.') !== 'DELETE') return
+    if (!await confirmAction(`Permanently delete ${targetUser.email}? A student’s enrollments and progress will also be removed.`, { confirmLabel: 'Continue', destructive: true })) return
+    if (await promptAction('Type DELETE to confirm permanent account deletion.') !== 'DELETE') return
 
     setSavingId(targetUser._id)
     setError('')
@@ -306,7 +311,7 @@ function UsersPanel({ currentUser, isSuperAdmin, can }) {
   }
 
   const resetTwoFactor = async (targetUser) => {
-    if (!window.confirm(`Reset two-factor authentication for ${targetUser.email}? They will need to enroll again at their next sign in.`)) return
+    if (!await confirmAction(`Reset two-factor authentication for ${targetUser.email}? They will need to enroll again at their next sign in.`, { confirmLabel: 'Reset authentication', destructive: true })) return
 
     setSavingId(targetUser._id)
     setError('')
@@ -552,8 +557,8 @@ function CoursesPanel() {
     }
   }
   const removeCourse = async (course) => {
-    if (!window.confirm(`Permanently delete “${course.title}” and its enrollments and progress?`)) return
-    if (window.prompt('Type DELETE to confirm permanent course deletion.') !== 'DELETE') return
+    if (!await confirmAction(`Permanently delete “${course.title}” and its enrollments and progress?`, { confirmLabel: 'Continue', destructive: true })) return
+    if (await promptAction('Type DELETE to confirm permanent course deletion.') !== 'DELETE') return
     setSavingId(course._id)
     setError('')
     setNotice('')
@@ -719,7 +724,7 @@ function EnrollmentsPanel() {
   }
   const removeEnrollment = async (enrollment) => {
     const label = `${enrollment.student?.email || 'student'} in ${enrollment.course?.title || 'course'}`
-    if (!window.confirm(`Remove enrollment for ${label}? Their course progress will be removed too.`)) return
+    if (!await confirmAction(`Remove enrollment for ${label}? Their course progress will be removed too.`, { confirmLabel: 'Remove enrollment', destructive: true })) return
     setSavingId(enrollment._id)
     setError('')
     setNotice('')

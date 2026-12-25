@@ -96,6 +96,14 @@ export function AppearanceProvider({ children }) {
     textColor: '',
     accountTextColor: '',
     logoUrl: '',
+    schoolName: 'LMS',
+    schoolAddress: '',
+    contactEmail: '',
+    contactPhone: '',
+    landingEyebrow: 'Learn without limits',
+    landingTitle: 'Build skills that move your career forward.',
+    landingDescription: 'Explore practical courses, learn from expert instructors, and track your progress-all in one focused learning workspace.',
+    landingImageUrl: '',
   })
   const [brandingError, setBrandingError] = useState('')
 
@@ -110,6 +118,14 @@ export function AppearanceProvider({ children }) {
       textColor: data.textColor || '',
       accountTextColor: data.accountTextColor || '',
       logoUrl: data.logoUrl || '',
+      schoolName: data.schoolName || 'LMS',
+      schoolAddress: data.schoolAddress || '',
+      contactEmail: data.contactEmail || '',
+      contactPhone: data.contactPhone || '',
+      landingEyebrow: data.landingEyebrow || 'Learn without limits',
+      landingTitle: data.landingTitle || 'Build skills that move your career forward.',
+      landingDescription: data.landingDescription || 'Explore practical courses, learn from expert instructors, and track your progress-all in one focused learning workspace.',
+      landingImageUrl: data.landingImageUrl || '',
     })
     setBrandingError('')
     return data
@@ -129,6 +145,14 @@ export function AppearanceProvider({ children }) {
           textColor: data.textColor || '',
           accountTextColor: data.accountTextColor || '',
           logoUrl: data.logoUrl || '',
+          schoolName: data.schoolName || 'LMS',
+          schoolAddress: data.schoolAddress || '',
+          contactEmail: data.contactEmail || '',
+          contactPhone: data.contactPhone || '',
+          landingEyebrow: data.landingEyebrow || 'Learn without limits',
+          landingTitle: data.landingTitle || 'Build skills that move your career forward.',
+          landingDescription: data.landingDescription || 'Explore practical courses, learn from expert instructors, and track your progress-all in one focused learning workspace.',
+          landingImageUrl: data.landingImageUrl || '',
         })
         setBrandingError('')
       })
@@ -145,6 +169,12 @@ export function AppearanceProvider({ children }) {
     document.documentElement.dataset.theme = theme
     localStorage.setItem('lms_theme', theme)
   }, [theme])
+
+  useEffect(() => {
+    document.title = branding.schoolName
+      ? `${branding.schoolName} | Learning Platform`
+      : 'LMS | Learning Platform'
+  }, [branding.schoolName])
 
   const { primaryColor, backgroundColor, textColor } = branding
   useEffect(() => {

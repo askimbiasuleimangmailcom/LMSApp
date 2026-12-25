@@ -6,9 +6,11 @@ import PasswordInput from '../components/PasswordInput.jsx'
 import ThemeToggle from '../components/ThemeToggle.jsx'
 import api from '../services/api.js'
 import { useAuth } from '../context/useAuth.js'
+import { useAppearance } from '../context/useAppearance.js'
 
 function Login() {
   const { login, loginWithGoogle, completeLogin, loading } = useAuth()
+  const { branding } = useAppearance()
   const navigate = useNavigate()
   const location = useLocation()
   const [form, setForm] = useState({ role: 'student', email: '', password: '' })
@@ -270,7 +272,7 @@ function Login() {
               <div ref={googleButton} className="google-button" />
             </div>
           )}
-          <p className="auth-switch">New to LMS? <Link to="/register">Create an account</Link></p>
+          <p className="auth-switch">New to {branding.schoolName || 'LMS'}? <Link to="/register">Create an account</Link></p>
         </div>
       </section>
     </main>

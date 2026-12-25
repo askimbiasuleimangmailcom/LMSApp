@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
 import api from '../services/api.js'
 import { useAuth } from '../context/useAuth.js'
+import { useAppearance } from '../context/useAppearance.js'
 
 const errorMessage = (error) => error.response?.data?.message || 'Unable to load announcements'
 
 function NotificationBell() {
   const { isAuthenticated, user, can } = useAuth()
+  const { branding } = useAppearance()
   const [open, setOpen] = useState(false)
   const [announcements, setAnnouncements] = useState([])
   const [error, setError] = useState('')
@@ -94,7 +96,7 @@ function NotificationBell() {
                 </div>
                 <p>{announcement.body}</p>
                 <small>
-                  {announcement.author?.name || 'LMS team'} · {new Date(announcement.createdAt).toLocaleDateString()}
+                  {announcement.author?.name || `${branding.schoolName || 'LMS'} team`} · {new Date(announcement.createdAt).toLocaleDateString()}
                 </small>
                 {!announcement.read && (
                   <button className="text-button notification-mark-read" type="button" onClick={() => markRead(announcement._id)}>

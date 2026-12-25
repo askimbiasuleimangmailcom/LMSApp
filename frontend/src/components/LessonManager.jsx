@@ -2,6 +2,7 @@ import { useState } from 'react'
 import api from '../services/api.js'
 import { useAuth } from '../context/useAuth.js'
 import RichTextEditor from './RichTextEditor.jsx'
+import { confirmAction } from '../services/actionFeedback.js'
 
 const emptyLesson = {
   title: '',
@@ -84,7 +85,7 @@ function LessonManager({ course, onCourseChange }) {
   }
 
   const deleteLesson = async (lessonId) => {
-    if (!window.confirm('Delete this lesson? This cannot be undone.')) {
+    if (!await confirmAction('Delete this lesson? This cannot be undone.', { confirmLabel: 'Delete', destructive: true })) {
       setNotice('Deletion canceled. The lesson was not changed.')
       return
     }

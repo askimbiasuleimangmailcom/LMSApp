@@ -5,6 +5,7 @@ import Navbar from '../components/Navbar.jsx'
 import CourseAccessBadge from '../components/CourseAccessBadge.jsx'
 import CourseThumbnail from '../components/CourseThumbnail.jsx'
 import { useAuth } from '../context/useAuth.js'
+import { confirmAction } from '../services/actionFeedback.js'
 
 function InstructorDashboard() {
   const { user, can } = useAuth()
@@ -34,7 +35,7 @@ function InstructorDashboard() {
   }, [can, isInstructor, user?._id])
 
   const deleteCourse = async (courseId) => {
-    if (!window.confirm('Delete this course?')) return
+    if (!await confirmAction('Delete this course?', { confirmLabel: 'Delete', destructive: true })) return
 
     try {
       await api.delete(`/courses/${courseId}`)

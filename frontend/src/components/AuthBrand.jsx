@@ -8,7 +8,7 @@ function AuthBrand() {
   return (
     <Link className="auth-brand" to="/" aria-label="LMS home">
       <img src={getUploadedAssetUrl(branding.logoUrl) || '/Icons.png'} alt="" />
-      <span>LMS</span>
+      <span>{branding.schoolName || 'LMS'}</span>
     </Link>
   )
 }

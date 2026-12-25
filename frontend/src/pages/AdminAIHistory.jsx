@@ -10,7 +10,7 @@ const actionLabels = {
   recommendations: 'Recommendations',
   instructor_draft: 'Instructor draft',
 }
-const providerLabels = { gemini: 'Kimbi', copilot: 'Copilot', claude: 'Claude' }
+const providerLabels = { gemini: 'Kimbi', copilot: 'Kimbi', claude: 'Claude' }
 
 function Pagination({ pagination, onPageChange }) {
   if (pagination.pages <= 1) return null

@@ -13,6 +13,7 @@ import {
 } from '@tiptap/extension-text-style'
 import Underline from '@tiptap/extension-underline'
 import ParagraphSpacing from './ParagraphSpacing.js'
+import { notifyUser, promptAction } from '../services/actionFeedback.js'
 
 const escapeHtml = (value) => value
   .replace(/&/g, '&amp;')
@@ -114,17 +115,17 @@ function RichTextEditorImpl({
     return () => form.removeEventListener('reset', resetEditor)
   }, [defaultValue, editor, name])
 
-  const applyLink = () => {
+  const applyLink = async () => {
     if (!editor) return
     const currentHref = editor.getAttributes('link').href || ''
-    const href = window.prompt('Enter a link URL (https:// or mailto:)', currentHref)
+    const href = await promptAction('Enter a link URL (https:// or mailto:)', currentHref)
     if (href === null) return
     if (!href.trim()) {
       editor.chain().focus().unsetLink().run()
       return
     }
     if (!/^(https?:\/\/|mailto:)/i.test(href.trim())) {
-      window.alert('Use a valid https:// or mailto: link.')
+      notifyUser('Use a valid https:// or mailto: link.', 'error')
       return
     }
     editor.chain().focus().setLink({ href: href.trim() }).run()

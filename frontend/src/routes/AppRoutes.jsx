@@ -1,5 +1,6 @@
 import { Route, Routes } from 'react-router-dom'
 import Home from '../pages/Home.jsx'
+import Contact from '../pages/Contact.jsx'
 import Login from '../pages/Login.jsx'
 import Register from '../pages/Register.jsx'
 import Dashboard from '../pages/Dashboard.jsx'
@@ -18,12 +19,15 @@ import Profile from '../pages/Profile.jsx'
 import LMSWorkspace from '../pages/LMSWorkspace.jsx'
 import ChangePassword from '../pages/ChangePassword.jsx'
 import Announcements from '../pages/Announcements.jsx'
+import SchoolManagement from '../pages/SchoolManagement.jsx'
+import SpreadsheetWorkspace from '../pages/SpreadsheetWorkspace.jsx'
 import ProtectedRoute from '../components/ProtectedRoute.jsx'
 
 function AppRoutes() {
   return (
     <Routes>
       <Route path="/" element={<Home />} />
+      <Route path="/contact" element={<Contact />} />
       <Route path="/login" element={<Login />} />
       <Route path="/register" element={<Register />} />
       <Route path="/two-factor/verify" element={<TwoFactorChallenge />} />
@@ -50,6 +54,10 @@ function AppRoutes() {
       </Route>
       <Route element={<ProtectedRoute roles={['student', 'instructor', 'admin', 'superadmin']} permission="announcements.read" />}>
         <Route path="/announcements" element={<Announcements />} />
+      </Route>
+      <Route element={<ProtectedRoute roles={['student', 'instructor', 'admin', 'superadmin']} />}>
+        <Route path="/school" element={<SchoolManagement />} />
+        <Route path="/spreadsheets" element={<SpreadsheetWorkspace />} />
       </Route>
 
       <Route element={<ProtectedRoute roles={['student']} permission="enrollments.mine.read" />}>

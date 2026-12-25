@@ -2,8 +2,17 @@
 
 ## Render backend and Vercel frontend
 
-Set `VITE_API_URL` in Vercel to the Render service URL ending in `/api`, for
-example `https://lmsapp-9j0h.onrender.com/api`. Do not set it to the Vercel URL.
+For a native Render web service, set the root directory to `backend`, the build
+command to `npm ci`, and the start command to `npm start`. The backend requires
+Node.js 22.12.0 or newer. If using a Render Docker service, the backend
+`Dockerfile` installs from the lockfile and starts the production server.
+
+For Vercel, set the project root directory to `frontend`, use `npm run build`,
+and set the output directory to `dist`. Configure `VITE_API_URL` in the Vercel
+Production environment to the Render API URL ending in `/api`; do not rely on
+the checked-in local `.env` file. Preview deployments also need this variable
+if they should use the deployed API.
+
 In Render, set `CLIENT_URL` to the exact Vercel site origin,
 `https://lmsapp-mocha.vercel.app`. To allow
 more than one deployed frontend origin or a custom domain, put the
@@ -284,14 +293,11 @@ to its owner and role. UI restrictions are not used as the authorization boundar
 Configure one or more provider credentials in `backend/.env`; credentials stay on
 the server and are never sent to the browser:
 
-- `GEMINI_API_KEY` enables Kimbi, the LMS display name for Google's Gemini provider
+- `GEMINI_API_KEY` enables Kimbi, powered by Google's Gemini API
   (the default). `GEMINI_MODEL` optionally overrides the default model
   (`gemini-3.5-flash-lite`).
 - `ANTHROPIC_API_KEY` enables Claude. `CLAUDE_MODEL` optionally overrides the
   default model (`claude-sonnet-5-5`).
-- `COPILOT_GITHUB_TOKEN` enables Microsoft Copilot SDK. It must be a GitHub token
-  authorized for Copilot; Copilot access and billing are subject to the associated
-  account or organization. `COPILOT_MODEL` optionally selects a model.
 
 Restart the backend after changing provider configuration. The provider selector
 shows which providers are configured. AI requests are authenticated and rate

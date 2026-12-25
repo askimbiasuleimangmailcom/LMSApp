@@ -1,6 +1,7 @@
 const User = require('../models/User');
 const Course = require('../models/Course');
 const Enrollment = require('../models/Enrollment');
+const SchoolClass = require('../models/SchoolClass');
 const AdminAuditLog = require('../models/AdminAuditLog');
 const { getRichTextPlainText, sanitizeRichText } = require('../services/richTextService');
 const { removeCourseLearningData, removeStudentLearningData } = require('../services/learningToolsCleanup');
@@ -44,6 +45,8 @@ const serializeUser = (user) => ({
   createdAt: user.createdAt,
   twoFactorMethods: user.twoFactorMethods || [],
   twoFactorSetupRequired: Boolean(user.twoFactorSetupRequired),
+  specialization: user.profile?.specialization || '',
+  subjects: user.profile?.subjects || [],
 });
 
 const listUsers = async (req, res, next) => {
@@ -70,7 +73,7 @@ const listUsers = async (req, res, next) => {
 
     const [users, total] = await Promise.all([
       User.find(filter)
-        .select('name email role isActive avatar createdAt twoFactorMethods twoFactorSetupRequired')
+        .select('name email role isActive avatar createdAt twoFactorMethods twoFactorSetupRequired profile.specialization profile.subjects')
         .sort({ createdAt: -1 })
         .skip(skip)
         .limit(limit),
@@ -82,6 +85,89 @@ const listUsers = async (req, res, next) => {
       pagination: { page, limit, total, pages: Math.ceil(total / limit) },
     });
   } catch (error) {
+    next(error);
+  }
+};
+
+const createUser = async (req, res, next) => {
+  try {
+    if (!requireSuperAdmin(req, res)) return;
+    const { name, email, password, role, specialization, subjects } = req.body || {};
+    if (typeof name !== 'string' || name.trim().length < 2) {
+      return res.status(400).json({ message: 'Name must contain at least 2 characters' });
+    }
+    if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+      return res.status(400).json({ message: 'Enter a valid email address' });
+    }
+    if (typeof password !== 'string' || password.length < 8) {
+      return res.status(400).json({ message: 'Initial password must contain at least 8 characters' });
+    }
+    if (!roles.includes(role)) return res.status(400).json({ message: 'A valid account role is required' });
+    const user = await User.create({
+      name: name.trim(),
+      email: email.trim().toLowerCase(),
+      password,
+      role,
+      twoFactorSetupRequired: ['admin', 'superadmin'].includes(role),
+      profile: {
+        specialization: typeof specialization === 'string' ? specialization.trim().slice(0, 160) : '',
+        subjects: Array.isArray(subjects) ? subjects : [],
+      },
+    });
+    await recordAudit(req.user, 'user.created', 'user', user._id, user.email, `Created account with role ${role}`);
+    res.status(201).json({ user: serializeUser(user) });
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ message: 'An account already uses this email address' });
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({ message: Object.values(error.errors)[0].message });
+    }
+    next(error);
+  }
+};
+
+const updateUserDetails = async (req, res, next) => {
+  try {
+    if (!requireSuperAdmin(req, res)) return;
+    const { userId } = req.params;
+    if (!isValidId(userId)) return res.status(400).json({ message: 'Invalid user ID' });
+    const user = await User.findById(userId);
+    if (!user) return res.status(404).json({ message: 'User not found' });
+    const { name, email, specialization, subjects } = req.body || {};
+    if (name !== undefined) {
+      if (typeof name !== 'string' || name.trim().length < 2 || name.trim().length > 242) {
+        return res.status(400).json({ message: 'Name must contain between 2 and 242 characters' });
+      }
+      user.name = name.trim();
+    }
+    if (email !== undefined) {
+      if (typeof email !== 'string' || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
+        return res.status(400).json({ message: 'Enter a valid email address' });
+      }
+      user.email = email.trim().toLowerCase();
+    }
+    if (specialization !== undefined) {
+      if (typeof specialization !== 'string' || specialization.length > 160) {
+        return res.status(400).json({ message: 'Specialization must be 160 characters or fewer' });
+      }
+      user.profile.specialization = specialization.trim();
+    }
+    if (subjects !== undefined) {
+      if (!Array.isArray(subjects) || subjects.length > 50 || subjects.some((subject) => typeof subject !== 'string' || subject.length > 80)) {
+        return res.status(400).json({ message: 'Subjects must be a list of up to 50 valid names' });
+      }
+      user.profile.subjects = subjects.map((subject) => subject.trim()).filter(Boolean);
+    }
+    if (name === undefined && email === undefined && specialization === undefined && subjects === undefined) {
+      return res.status(400).json({ message: 'Provide account details to update' });
+    }
+    await user.save();
+    await recordAudit(req.user, 'user.updated', 'user', user._id, user.email, 'Updated account name or email');
+    res.json({ user: serializeUser(user) });
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ message: 'An account already uses this email address' });
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({ message: Object.values(error.errors)[0].message });
+    }
     next(error);
   }
 };
@@ -144,6 +230,9 @@ const validateRoleChange = async (actor, target, role) => {
   if (role === 'student' &&
       await Course.exists({ instructor: target._id })) {
     return 'Reassign or remove this account’s courses before changing its role to student';
+  }
+  if (role !== 'instructor' && await SchoolClass.exists({ teacher: target._id })) {
+    return 'Reassign this account’s school classes before changing it from instructor';
   }
   return null;
 };
@@ -298,6 +387,11 @@ const deleteUser = async (req, res, next) => {
     if (await Course.exists({ instructor: user._id })) {
       return res.status(409).json({
         message: 'This account owns courses. Reassign or remove those courses before deleting the account.',
+      });
+    }
+    if (await SchoolClass.exists({ teacher: user._id })) {
+      return res.status(409).json({
+        message: 'Reassign this account’s school classes before deleting the teacher account.',
       });
     }
     if (user.role === 'superadmin') {
@@ -641,6 +735,62 @@ const deleteEnrollment = async (req, res, next) => {
   }
 };
 
+const updateEnrollment = async (req, res, next) => {
+  try {
+    if (!requireSuperAdmin(req, res)) return;
+    const { enrollmentId } = req.params;
+    if (!isValidId(enrollmentId)) return res.status(400).json({ message: 'Invalid enrollment ID' });
+    const enrollment = await Enrollment.findById(enrollmentId);
+    if (!enrollment) return res.status(404).json({ message: 'Enrollment not found' });
+    const { studentId, courseId, accessType, accessExpiresAt, progress } = req.body || {};
+    if (studentId !== undefined) {
+      if (!isValidId(studentId)) return res.status(400).json({ message: 'Select a valid student account' });
+      const student = await User.findById(studentId).select('role');
+      if (!student || student.role !== 'student') return res.status(400).json({ message: 'Select an existing student account' });
+      enrollment.student = student._id;
+    }
+    if (courseId !== undefined) {
+      if (!isValidId(courseId)) return res.status(400).json({ message: 'Select a valid course' });
+      if (!await Course.exists({ _id: courseId })) return res.status(404).json({ message: 'Course not found' });
+      enrollment.course = courseId;
+    }
+    if (accessType !== undefined) {
+      if (!['free', 'one_time', 'subscription'].includes(accessType)) {
+        return res.status(400).json({ message: 'Select a valid access type' });
+      }
+      enrollment.accessType = accessType;
+    }
+    if (accessExpiresAt !== undefined) {
+      const date = accessExpiresAt === null || accessExpiresAt === '' ? null : new Date(accessExpiresAt);
+      if (date && Number.isNaN(date.getTime())) return res.status(400).json({ message: 'Enter a valid access expiration date' });
+      enrollment.accessExpiresAt = date;
+    }
+    if (progress !== undefined) {
+      const numericProgress = Number(progress);
+      if (!Number.isFinite(numericProgress) || numericProgress < 0 || numericProgress > 100) {
+        return res.status(400).json({ message: 'Progress must be between 0 and 100' });
+      }
+      enrollment.progress = numericProgress;
+    }
+    await enrollment.save();
+    await enrollment.populate('student', 'name email role isActive');
+    await enrollment.populate('course', 'title status');
+    await recordAudit(
+      req.user,
+      'enrollment.updated',
+      'enrollment',
+      enrollment._id,
+      `${enrollment.student?.email || 'student'} → ${enrollment.course?.title || 'course'}`,
+      'Updated enrollment details',
+    );
+    res.json({ enrollment });
+  } catch (error) {
+    if (error.code === 11000) return res.status(409).json({ message: 'This student is already enrolled in the course' });
+    if (error.name === 'ValidationError') return res.status(400).json({ message: Object.values(error.errors)[0].message });
+    next(error);
+  }
+};
+
 const listAuditLogs = async (req, res, next) => {
   try {
     if (!requireSuperAdmin(req, res)) return;
@@ -679,6 +829,8 @@ const listAuditLogs = async (req, res, next) => {
 module.exports = {
   listUsers,
   getDashboardMetrics,
+  createUser,
+  updateUserDetails,
   updateUserRole,
   bulkUpdateUserRoles,
   updateUserStatus,
@@ -689,6 +841,7 @@ module.exports = {
   deleteCourse,
   listEnrollments,
   createEnrollment,
+  updateEnrollment,
   deleteEnrollment,
   listAuditLogs,
 };

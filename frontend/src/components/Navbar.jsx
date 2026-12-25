@@ -1,5 +1,8 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { useAuth } from '../context/useAuth.js'
+import { useAppearance } from '../context/useAppearance.js'
+import { getUploadedAssetUrl } from '../utils/profile.js'
 import AppSidebar from './AppSidebar.jsx'
 import NotificationBell from './NotificationBell.jsx'
 import ProfileMenu from './ProfileMenu.jsx'
@@ -7,6 +10,7 @@ import ThemeToggle from './ThemeToggle.jsx'
 
 function Navbar() {
   const { isAuthenticated } = useAuth()
+  const { branding } = useAppearance()
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
   return (
@@ -27,6 +31,17 @@ function Navbar() {
             </svg>
           </button>
         )}
+        <Link className="brand navbar-brand" to="/" aria-label={`${branding.schoolName || 'LMS'} home`}>
+          <img
+            className="brand-mark"
+            src={getUploadedAssetUrl(branding.logoUrl) || '/Icons.png'}
+            alt=""
+          />
+          <span>{branding.schoolName || 'LMS'}</span>
+        </Link>
+        <nav className="navbar-links" aria-label="Public navigation">
+          <Link className="nav-link" to="/contact">Contact us</Link>
+        </nav>
         <div className="nav-quick-actions">
           <NotificationBell />
           <ThemeToggle />

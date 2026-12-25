@@ -6,11 +6,11 @@ function AuthAside({ eyebrow, title, description, features }) {
   const { branding } = useAppearance()
 
   return (
-    <aside className="auth-aside" aria-label="About the LMS learning platform">
+    <aside className="auth-aside" aria-label={`About ${branding.schoolName || 'the LMS'} learning platform`}>
       <div className="auth-aside-top">
         <Link className="auth-aside-brand" to="/" aria-label="LMS home">
           <img src={getUploadedAssetUrl(branding.logoUrl) || '/Icons.png'} alt="" />
-          <span>LMS</span>
+          <span>{branding.schoolName || 'LMS'}</span>
         </Link>
         <span className="auth-aside-label">LEARNING PLATFORM</span>
       </div>

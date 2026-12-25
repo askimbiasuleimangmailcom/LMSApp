@@ -5,6 +5,7 @@ import Navbar from '../components/Navbar.jsx'
 import { useAuth } from '../context/useAuth.js'
 import RichTextEditor from '../components/RichTextEditor.jsx'
 import RichTextContent from '../components/RichTextContent.jsx'
+import { confirmAction } from '../services/actionFeedback.js'
 
 const sections = {
   assignments: { label: 'Assignments', endpoint: '/learning-tools/assignments', key: 'assignments' },
@@ -260,8 +261,8 @@ function LMSWorkspace() {
     }
   }
 
-  const deleteItem = (endpoint, id, label) => {
-    if (!window.confirm(`Remove this ${label.toLowerCase()}?`)) return
+  const deleteItem = async (endpoint, id, label) => {
+    if (!await confirmAction(`Remove this ${label.toLowerCase()}?`, { confirmLabel: 'Remove', destructive: true })) return
     runAction(
       () => api.delete(`${endpoint}/${id}`),
       `${label} removed.`,
