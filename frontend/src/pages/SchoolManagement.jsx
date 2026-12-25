@@ -5,6 +5,7 @@ import { useAuth } from '../context/useAuth.js'
 import { useAppearance } from '../context/useAppearance.js'
 import AdminPermissionsPanel from '../components/AdminPermissionsPanel.jsx'
 import BrandingSettingsPanel from '../components/BrandingSettingsPanel.jsx'
+import SchoolTimetablePanel from '../components/SchoolTimetablePanel.jsx'
 import {
   DynamicTablesPanel,
   SavedReportsPanel,
@@ -22,12 +23,12 @@ const adminRoles = ['admin', 'superadmin']
 const SchoolLabelsContext = createContext(DEFAULT_SCHOOL_FIELD_LABELS)
 const useSchoolLabels = () => useContext(SchoolLabelsContext)
 const tabsFor = (role, labels) => role === 'student'
-  ? [['overview', labels.overview], ['attendance', labels.attendance], ['fees', labels.fees], ['results', labels.results]]
+  ? [['overview', labels.overview], ['timetable', 'Timetable'], ['attendance', labels.attendance], ['fees', labels.fees], ['results', labels.results]]
   : role === 'instructor'
-    ? [['overview', labels.overview], ['students', labels.students], ['attendance', labels.attendance], ['results', labels.results], ['reports', labels.reports]]
+    ? [['overview', labels.overview], ['timetable', 'Timetable'], ['students', labels.students], ['attendance', labels.attendance], ['results', labels.results], ['reports', labels.reports]]
     : [
       ['overview', labels.overview], ['students', labels.students], ['teachers', labels.teachers], ['classes', labels.classes],
-      ['attendance', labels.attendance], ['fees', labels.fees], ['results', labels.results], ['reports', labels.reports],
+      ['timetable', 'Timetable'], ['attendance', labels.attendance], ['fees', labels.fees], ['results', labels.results], ['reports', labels.reports],
       ['users', labels.users], ['enrollments', labels.enrollments], ['audit', labels.audit],
       ['permissions', 'Permissions'], ['branding', 'Branding'], ['customTables', labels.customTables],
     ]
@@ -66,6 +67,7 @@ function SchoolManagement() {
     [schoolBranding.fieldLabels],
   )
   const tabs = useMemo(() => tabsFor(user?.role, labels).filter(([id]) => (
+    (id !== 'timetable' || can('school.timetable.read')) &&
     (id !== 'users' || isSuperAdmin || can('admin.users.read')) &&
     (id !== 'enrollments' && id !== 'permissions' || isSuperAdmin)
   )), [can, isSuperAdmin, labels, user?.role])
@@ -392,6 +394,7 @@ function SchoolManagement() {
               {activeTab === 'classes' && (
                 <ClassesPanel classes={data.classes} isAdmin={isAdmin} onEdit={beginEdit} onDelete={deleteClass} />
               )}
+              {activeTab === 'timetable' && <SchoolTimetablePanel classes={data.classes} />}
               {activeTab === 'attendance' && (
                 <AttendancePanel
                   records={records}

@@ -36,6 +36,8 @@ const permissionCatalog = [
   { key: 'learning.schedule.create', category: 'Learning tools', label: 'Create schedule events', roles: ['instructor', 'admin', 'superadmin'] },
   { key: 'learning.schedule.update', category: 'Learning tools', label: 'Update schedule events', roles: ['instructor', 'admin', 'superadmin'] },
   { key: 'learning.schedule.delete', category: 'Learning tools', label: 'Delete schedule events', roles: ['instructor', 'admin', 'superadmin'] },
+  { key: 'school.timetable.read', category: 'School', label: 'View class timetables', roles: ['student', 'instructor', 'admin', 'superadmin'] },
+  { key: 'school.timetable.manage', category: 'School', label: 'Manage class timetables', roles: ['instructor', 'admin', 'superadmin'] },
   { key: 'learning.resources.read', category: 'Learning tools', label: 'View course resources', roles: ['student', 'instructor', 'admin', 'superadmin'] },
   { key: 'learning.resources.create', category: 'Learning tools', label: 'Create course resources', roles: ['instructor', 'admin', 'superadmin'] },
   { key: 'learning.resources.update', category: 'Learning tools', label: 'Update course resources', roles: ['instructor', 'admin', 'superadmin'] },

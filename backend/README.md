@@ -229,6 +229,22 @@ through authenticated, course-access-checked API routes. Back up
 `backend/private-learning-files` and use persistent shared storage when running
 multiple or replaceable backend instances.
 
+## School class timetable
+
+The School Management **Timetable** tab stores recurring weekly class periods.
+Students can view only the timetable for their linked class. Instructors can
+view and manage only classes assigned to them; Admins and Super Admins can
+manage all classes. These boundaries are enforced by backend permissions and
+class ownership checks, not only by the interface. A class cannot be deleted
+while students or timetable periods still refer to it. Overlapping periods in
+the same class are rejected.
+
+Kimbi's **Timetable draft** task is available to instructors and administrators.
+It produces an editable suggestion only; staff must review and enter approved
+periods in the School Management timetable. Students may ask the learning
+assistant for a personal study plan, but cannot create or change official class
+timetables.
+
 ## Two-factor authentication
 
 Instructor, Admin/Sub Admin, and Super Admin accounts must enroll in at least
@@ -279,16 +295,20 @@ The AI Studio is available to every signed-in role, with role-specific features:
 
 - Students can ask questions about courses they can access, create practice quizzes,
   summarize lessons, and get recommendations from the published catalog.
-- Instructors can draft course material using their own courses as context.
-  Generated drafts are not saved or published automatically.
+- Instructors can draft course material using their own courses as context and
+  request timetable drafts. Generated drafts are not saved or published
+  automatically.
 - Sub Admins get guidance for student/instructor administration and authorized
-  workflows. Super Admins get platform-level guidance.
+  workflows; Sub Admins and Super Admins can request timetable drafts.
+  Super Admins also get platform-level guidance.
 - Administrator assistants receive only the prompt; they cannot inspect live LMS
   records or perform actions.
 
 The backend verifies authentication and role for each AI request, checks student
 course access and instructor course ownership, and keeps each conversation private
 to its owner and role. UI restrictions are not used as the authorization boundary.
+Kimbi matches the tone of the request, keeps greetings conversational, and offers
+only relevant optional suggestions.
 
 Configure one or more provider credentials in `backend/.env`; credentials stay on
 the server and are never sent to the browser:
@@ -305,10 +325,24 @@ limited. Course content sent to a provider is limited to the requested AI operat
 do not put sensitive personal information in course material or prompts.
 
 Conversations are private to the account and role that created them, remain saved
-until deleted by their owner, and can be resumed from AI Studio. Administrators
+until deleted by their owner, and can be resumed from AI Studio. Owners can pin,
+rename, archive, restore, or delete their conversations; copied links still
+require an authenticated owner session. Administrators
 can search the learner directory and review each learner's conversations in
 read-only mode; instructor histories are not included in administrator review.
 Conversation and message history is paginated.
+
+Kimbi's AI Studio supports text extraction from TXT, Markdown, CSV, DOCX, and
+XLSX attachments (up to three files, 20 MB per file, 40,000 extracted
+characters per file, and 60,000 total). Pasted requests can contain up to
+20,000 characters. Extraction happens in the browser; the extracted text is
+sent to the selected provider over the configured API connection, while only
+filenames are retained in chat history. Pasted and uploaded text is handled as
+untrusted reference content and is never executed by the app. Clipboard, share,
+microphone, and read-aloud controls require browser support and may require
+permissions; use the HTTPS Vercel deployment for those secure-context features.
+Voice conversation submits each recognized turn after a pause and reads the
+assistant response aloud; use its toggle to stop listening and speech playback.
 
 The backend requires Node.js 22.12 or newer for the provider SDKs.
 

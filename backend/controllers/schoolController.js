@@ -5,6 +5,7 @@ const SchoolAttendance = require('../models/SchoolAttendance');
 const SchoolFeePayment = require('../models/SchoolFeePayment');
 const SchoolResult = require('../models/SchoolResult');
 const User = require('../models/User');
+const SchoolTimetableEntry = require('../models/SchoolTimetableEntry');
 const { recordSchoolAudit } = require('../services/schoolAuditService');
 
 const isAdministrator = (user) => ['admin', 'superadmin'].includes(user.role);
@@ -284,6 +285,9 @@ const updateClass = handle(async (req, res) => {
 const deleteClass = handle(async (req, res) => {
   const hasStudents = await SchoolStudent.exists({ class: req.params.id });
   if (hasStudents) throw validationError('Move or remove this class’s students before deleting the class', 409);
+  if (await SchoolTimetableEntry.exists({ schoolClass: req.params.id })) {
+    throw validationError('Remove this class’s timetable entries before deleting the class', 409);
+  }
   const schoolClass = await SchoolClass.findByIdAndDelete(req.params.id);
   if (!schoolClass) throw validationError('Class not found', 404);
   await recordSchoolAudit(req.user, 'class.deleted', 'class', schoolClass._id, schoolClass.name);

@@ -20,6 +20,7 @@ const aiConversationSchema = new mongoose.Schema(
         'summary',
         'recommendations',
         'instructor_draft',
+        'timetable_draft',
         'admin_assistant',
         'platform_assistant',
       ],
@@ -49,6 +50,14 @@ const aiConversationSchema = new mongoose.Schema(
       required: true,
       trim: true,
       maxlength: 100,
+    },
+    isPinned: {
+      type: Boolean,
+      default: false,
+    },
+    isArchived: {
+      type: Boolean,
+      default: false,
     },
     lastMessageAt: {
       type: Date,

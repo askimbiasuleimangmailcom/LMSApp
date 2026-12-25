@@ -93,6 +93,7 @@ function AppSidebar({ open, onClose }) {
               ] },
               { title: 'Academics', links: [
                   { label: schoolLabels.classes, path: '/school?tab=classes' },
+                  ...(can('school.timetable.read') ? [{ label: 'Timetable', path: '/school?tab=timetable' }] : []),
                   { label: schoolLabels.attendance, path: '/school?tab=attendance' },
                   { label: schoolLabels.results, path: '/school?tab=results' },
                   { label: schoolLabels.reports, path: '/school?tab=reports' },
@@ -116,6 +117,7 @@ function AppSidebar({ open, onClose }) {
                 ] },
                 { title: 'Academics', links: [
                     { label: schoolLabels.classes, path: '/school?tab=classes' },
+                    ...(can('school.timetable.read') ? [{ label: 'Timetable', path: '/school?tab=timetable' }] : []),
                     { label: schoolLabels.attendance, path: '/school?tab=attendance' },
                     { label: schoolLabels.results, path: '/school?tab=results' },
                     { label: schoolLabels.reports, path: '/school?tab=reports' },
@@ -131,6 +133,7 @@ function AppSidebar({ open, onClose }) {
                     { title: `${schoolLabels.organization} overview`, links: [{ label: schoolLabels.overview, path: '/school?tab=overview' }] },
                     { title: 'People', links: [{ label: schoolLabels.students, path: '/school?tab=students' }] },
                   { title: 'Academics', links: [
+                      ...(can('school.timetable.read') ? [{ label: 'Timetable', path: '/school?tab=timetable' }] : []),
                       { label: schoolLabels.attendance, path: '/school?tab=attendance' },
                       { label: schoolLabels.results, path: '/school?tab=results' },
                       { label: schoolLabels.reports, path: '/school?tab=reports' },
@@ -140,6 +143,7 @@ function AppSidebar({ open, onClose }) {
                     { title: `${schoolLabels.organization} overview`, links: [{ label: schoolLabels.overview, path: '/school?tab=overview' }] },
                   { title: 'Records', links: [
                       { label: schoolLabels.attendance, path: '/school?tab=attendance' },
+                      ...(can('school.timetable.read') ? [{ label: 'Timetable', path: '/school?tab=timetable' }] : []),
                       { label: schoolLabels.fees, path: '/school?tab=fees' },
                       { label: schoolLabels.results, path: '/school?tab=results' },
                   ] },

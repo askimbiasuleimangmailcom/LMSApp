@@ -9,6 +9,7 @@ const actionLabels = {
   summary: 'Lesson summary',
   recommendations: 'Recommendations',
   instructor_draft: 'Instructor draft',
+  timetable_draft: 'Timetable draft',
 }
 const providerLabels = { gemini: 'Kimbi', copilot: 'Kimbi', claude: 'Claude' }
 

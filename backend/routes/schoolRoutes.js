@@ -53,8 +53,14 @@ const SchoolFeePayment = require('../models/SchoolFeePayment');
 const SchoolResult = require('../models/SchoolResult');
 const SchoolStudent = require('../models/SchoolStudent');
 const User = require('../models/User');
-const { protect, authorize } = require('../middleware/authMiddleware');
+const { protect, authorize, requirePermission } = require('../middleware/authMiddleware');
 const brandingLogoUpload = require('../middleware/brandingLogoUpload');
+const {
+  createTimetableEntry,
+  deleteTimetableEntry,
+  listTimetable,
+  updateTimetableEntry,
+} = require('../controllers/schoolTimetableController');
 
 const router = express.Router();
 const isAdministrator = (user) => ['admin', 'superadmin'].includes(user.role);
@@ -97,6 +103,10 @@ router.delete('/students/:id', administratorOnly, deleteStudent);
 router.post('/classes', administratorOnly, createClass);
 router.patch('/classes/:id', administratorOnly, updateClass);
 router.delete('/classes/:id', administratorOnly, deleteClass);
+router.get('/timetable', requirePermission('school.timetable.read'), listTimetable);
+router.post('/timetable', requirePermission('school.timetable.manage'), createTimetableEntry);
+router.patch('/timetable/:entryId', requirePermission('school.timetable.manage'), updateTimetableEntry);
+router.delete('/timetable/:entryId', requirePermission('school.timetable.manage'), deleteTimetableEntry);
 router.post('/attendance', createAttendance);
 router.patch('/attendance/:id', updateAttendance);
 router.delete('/attendance/:id', deleteAttendance);

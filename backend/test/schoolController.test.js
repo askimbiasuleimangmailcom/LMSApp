@@ -6,9 +6,10 @@ const SchoolClass = require('../models/SchoolClass');
 const SchoolFeePayment = require('../models/SchoolFeePayment');
 const SchoolResult = require('../models/SchoolResult');
 const SchoolStudent = require('../models/SchoolStudent');
+const SchoolTimetableEntry = require('../models/SchoolTimetableEntry');
 const User = require('../models/User');
 const schoolRoutes = require('../routes/schoolRoutes');
-const { createAttendance, createStudent } = require('../controllers/schoolController');
+const { createAttendance, createStudent, deleteClass } = require('../controllers/schoolController');
 
 const response = () => ({
   statusCode: 200,
@@ -137,4 +138,33 @@ test('school enrollment can link only an existing LMS student account', async (t
 
   assert.equal(receivedError.statusCode, 400);
   assert.match(receivedError.message, /existing student account/i);
+});
+
+test('class deletion is blocked while timetable entries reference it', async (t) => {
+  const originalStudentExists = SchoolStudent.exists;
+  const originalTimetableExists = SchoolTimetableEntry.exists;
+  const originalClassDelete = SchoolClass.findByIdAndDelete;
+  let classDeleted = false;
+
+  SchoolStudent.exists = async () => null;
+  SchoolTimetableEntry.exists = async () => ({ _id: 'timetable-entry' });
+  SchoolClass.findByIdAndDelete = async () => {
+    classDeleted = true;
+    return null;
+  };
+  t.after(() => {
+    SchoolStudent.exists = originalStudentExists;
+    SchoolTimetableEntry.exists = originalTimetableExists;
+    SchoolClass.findByIdAndDelete = originalClassDelete;
+  });
+
+  let receivedError;
+  await deleteClass({
+    user: { role: 'admin', _id: '2123456789abcdef01234567' },
+    params: { id: '1123456789abcdef01234567' },
+  }, response(), (error) => { receivedError = error; });
+
+  assert.equal(receivedError.statusCode, 409);
+  assert.match(receivedError.message, /timetable entries/i);
+  assert.equal(classDeleted, false);
 });

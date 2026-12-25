@@ -3,6 +3,7 @@ const { rateLimit } = require('express-rate-limit');
 const { getProviders, generate } = require('../controllers/aiController');
 const {
   listConversations,
+  updateConversation,
   getConversationMessages,
   deleteConversation,
   listStudentConversations,
@@ -28,9 +29,10 @@ router.get(
   getStudentConversationMessages
 );
 
-router.use(authorize('student', 'instructor', 'admin'));
+router.use(authorize('student', 'instructor', 'admin', 'superadmin'));
 router.get('/providers', requirePermission('ai.providers.read'), getProviders);
 router.get('/conversations', requirePermission('ai.conversations.read'), listConversations);
+router.patch('/conversations/:conversationId', requirePermission('ai.conversations.read'), updateConversation);
 router.get('/conversations/:conversationId/messages', requirePermission('ai.conversations.read'), getConversationMessages);
 router.delete('/conversations/:conversationId', requirePermission('ai.conversations.delete'), deleteConversation);
 router.post('/generate', requirePermission('ai.generate'), aiRequestLimit, generate);

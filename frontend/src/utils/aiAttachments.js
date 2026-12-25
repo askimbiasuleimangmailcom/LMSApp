@@ -3,7 +3,7 @@ import mammoth from 'mammoth'
 
 export const MAX_AI_FILE_SIZE = 20 * 1024 * 1024
 export const MAX_AI_FILES = 3
-const MAX_EXTRACTED_TEXT_LENGTH = 20000
+const MAX_EXTRACTED_TEXT_LENGTH = 40000
 const MAX_ARCHIVE_ENTRY_SIZE = 8 * 1024 * 1024
 const MAX_ARCHIVE_TOTAL_SIZE = 40 * 1024 * 1024
 
@@ -118,13 +118,9 @@ export const readAIFile = async (file) => {
     throw new Error(`${file.name} is larger than the 20 MB file limit.`)
   }
   const extension = file.name.split('.').pop()?.toLowerCase()
-  const supportedTextFormats = ['txt', 'md', 'csv', 'docx', 'xlsx']
-  const supportedBinaryFormats = ['pdf', 'png', 'jpg', 'jpeg', 'webp']
-  if (![...supportedTextFormats, ...supportedBinaryFormats].includes(extension)) {
-    throw new Error(`${file.name} is not supported. Use PDF, DOCX, TXT, Markdown, CSV, XLSX, PNG, JPG, or WebP.`)
-  }
-  if (supportedBinaryFormats.includes(extension)) {
-    return { id: `${file.name}-${file.size}-${file.lastModified}`, name: file.name, size: file.size, file }
+  const supportedFormats = ['txt', 'md', 'csv', 'docx', 'xlsx']
+  if (!supportedFormats.includes(extension)) {
+    throw new Error(`${file.name} is not supported. Use TXT, Markdown, CSV, DOCX, or XLSX.`)
   }
   const extracted = await extractText(file, extension)
   const text = extracted.trim()

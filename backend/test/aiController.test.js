@@ -2,6 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const Course = require('../models/Course');
 const Enrollment = require('../models/Enrollment');
+const AIConversation = require('../models/AIConversation');
+const AIMessage = require('../models/AIMessage');
 const { getProviders, generate } = require('../controllers/aiController');
 
 const request = (role, body) => ({
@@ -37,6 +39,7 @@ test('AI actions are restricted to each authenticated role', async () => {
     ['admin', 'tutor'],
     ['admin', 'platform_assistant'],
     ['superadmin', 'admin_assistant'],
+    ['student', 'timetable_draft'],
   ];
 
   for (const [role, action] of cases) {
@@ -51,12 +54,122 @@ test('AI actions are restricted to each authenticated role', async () => {
   }
 });
 
+test('AI attachment input is bounded and validated before provider requests', async (t) => {
+  const originalApiKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  t.after(() => {
+    if (originalApiKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = originalApiKey;
+  });
+
+  const invalidAttachments = [
+    { name: 'notes.txt', text: 'Notes' },
+    Array.from({ length: 4 }, (_, index) => ({ name: `file-${index}.txt`, text: 'Notes' })),
+    [{ name: 'empty.txt', text: '   ' }],
+    [{ name: 'large.txt', text: 'x'.repeat(40001) }],
+    [
+      { name: 'first.txt', text: 'x'.repeat(30001) },
+      { name: 'second.txt', text: 'y'.repeat(30000) },
+    ],
+  ];
+
+  for (const attachments of invalidAttachments) {
+    const res = response();
+    await generate(request('admin', {
+      action: 'admin_assistant',
+      provider: 'gemini',
+      message: 'Help me with this request.',
+      attachments,
+    }), res, (error) => { throw error; });
+    assert.equal(res.statusCode, 400);
+  }
+
+  const validResponse = response();
+  await generate(request('admin', {
+    action: 'admin_assistant',
+    provider: 'gemini',
+    message: 'Help me with this request.',
+    attachments: [{ name: 'folder/notes.txt', text: 'Useful notes' }],
+  }), validResponse, (error) => { throw error; });
+  assert.equal(validResponse.statusCode, 503);
+});
+
+test('AI accepts expanded pasted and uploaded content within bounded request limits', async (t) => {
+  const originalApiKey = process.env.GEMINI_API_KEY;
+  delete process.env.GEMINI_API_KEY;
+  t.after(() => {
+    if (originalApiKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = originalApiKey;
+  });
+
+  const accepted = response();
+  await generate(request('admin', {
+    action: 'admin_assistant',
+    provider: 'gemini',
+    message: 'A'.repeat(20000),
+    attachments: [
+      { name: 'first.txt', text: 'x'.repeat(30000) },
+      { name: 'second.txt', text: 'y'.repeat(30000) },
+    ],
+  }), accepted, (error) => { throw error; });
+  assert.equal(accepted.statusCode, 503);
+
+  const rejected = response();
+  await generate(request('admin', {
+    action: 'admin_assistant',
+    provider: 'gemini',
+    message: 'A'.repeat(20001),
+  }), rejected, (error) => { throw error; });
+  assert.equal(rejected.statusCode, 400);
+});
+
+test('AI conversation records accept expanded user prompts', async () => {
+  const message = new AIMessage({
+    conversation: '0123456789abcdef01234567',
+    prompt: 'x'.repeat(20000),
+    response: 'Helpful response',
+    provider: 'gemini',
+  });
+  await assert.doesNotReject(message.validate());
+});
+
+test('AI conversation records accept timetable draft actions', async () => {
+  const conversation = new AIConversation({
+    owner: '0123456789abcdef01234567',
+    role: 'instructor',
+    action: 'timetable_draft',
+    provider: 'gemini',
+    title: 'Weekly timetable draft',
+  });
+
+  await assert.doesNotReject(conversation.validate());
+});
+
 test('Sub Admin and Super Admin assistant actions are accepted for their roles', async (t) => {
   const originalApiKey = process.env.GEMINI_API_KEY;
   delete process.env.GEMINI_API_KEY;
   t.after(() => {
     if (originalApiKey === undefined) delete process.env.GEMINI_API_KEY;
     else process.env.GEMINI_API_KEY = originalApiKey;
+  });
+
+  test('staff can request timetable drafts but students cannot use the staff-only action', async (t) => {
+    const originalApiKey = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    t.after(() => {
+      if (originalApiKey === undefined) delete process.env.GEMINI_API_KEY;
+      else process.env.GEMINI_API_KEY = originalApiKey;
+    });
+
+    for (const role of ['instructor', 'admin', 'superadmin']) {
+      const res = response();
+      await generate(request(role, {
+        action: 'timetable_draft',
+        provider: 'gemini',
+        message: 'Draft a weekly timetable for Grade 6.',
+      }), res, (error) => { throw error; });
+      assert.equal(res.statusCode, 503, `${role} should pass role validation before provider availability`);
+    }
   });
 
   for (const [role, action] of [

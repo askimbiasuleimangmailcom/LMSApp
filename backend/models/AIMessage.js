@@ -10,7 +10,7 @@ const aiMessageSchema = new mongoose.Schema(
     prompt: {
       type: String,
       required: true,
-      maxlength: 10000,
+      maxlength: 30000,
     },
     response: {
       type: String,

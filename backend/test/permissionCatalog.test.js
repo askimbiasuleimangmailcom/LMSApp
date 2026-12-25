@@ -30,6 +30,19 @@ test('announcement publishing is available to permitted staff but not students',
   assert.equal(admin['announcements.manage'], true);
 });
 
+test('school timetable permissions allow students to view and assigned staff to manage', () => {
+  const student = getRoleDefaults('student');
+  const instructor = getRoleDefaults('instructor');
+  const admin = getRoleDefaults('admin');
+  const superadmin = getRoleDefaults('superadmin');
+
+  assert.equal(student['school.timetable.read'], true);
+  assert.equal(student['school.timetable.manage'], false);
+  assert.equal(instructor['school.timetable.manage'], true);
+  assert.equal(admin['school.timetable.manage'], true);
+  assert.equal(superadmin['school.timetable.manage'], true);
+});
+
 test('Super Admin has every catalog permission and cannot be restricted by saved settings', () => {
   const permissions = getRoleDefaults('superadmin');
   const savedPermissions = Object.fromEntries(

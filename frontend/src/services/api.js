@@ -21,6 +21,7 @@ const actionLabel = (url = '') => {
   if (path.includes('/school/attendance')) return 'Attendance'
   if (path.includes('/school/fees')) return 'Fee payment'
   if (path.includes('/school/results')) return 'Examination result'
+  if (path.includes('/school/timetable')) return 'Class timetable'
   if (path.includes('/school/')) return 'School record'
   if (path.includes('/admin/users')) return 'Account'
   if (path.includes('/admin/permissions')) return 'Permission settings'

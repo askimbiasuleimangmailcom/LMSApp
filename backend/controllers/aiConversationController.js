@@ -26,14 +26,18 @@ const getTurns = async (conversationId, page) => {
 
 const listConversations = async (req, res, next) => {
   try {
+    if (req.query.archived !== undefined && !['true', 'false'].includes(req.query.archived)) {
+      return res.status(400).json({ message: 'Invalid archive filter' });
+    }
     const filter = {
       owner: req.user._id,
       role: req.user.role,
+      isArchived: req.query.archived === 'true' ? true : { $ne: true },
     };
     const page = getPage(req.query.page);
     const [conversations, total] = await Promise.all([
       AIConversation.find(filter)
-        .sort({ updatedAt: -1, _id: -1 })
+        .sort({ isPinned: -1, updatedAt: -1, _id: -1 })
         .skip((page - 1) * PAGE_SIZE)
         .limit(PAGE_SIZE)
         .lean(),
@@ -44,6 +48,57 @@ const listConversations = async (req, res, next) => {
       conversations,
       pagination: { page, pageSize: PAGE_SIZE, total, totalPages: Math.ceil(total / PAGE_SIZE) },
     });
+  } catch (error) {
+    next(error);
+  }
+};
+
+const updateConversation = async (req, res, next) => {
+  try {
+    const { conversationId } = req.params;
+    if (!isValidId(conversationId)) {
+      return res.status(400).json({ message: 'Invalid conversation ID' });
+    }
+
+    const updates = req.body;
+    const allowedKeys = ['title', 'isPinned', 'isArchived'];
+    if (
+      !updates ||
+      typeof updates !== 'object' ||
+      Array.isArray(updates) ||
+      !Object.keys(updates).length ||
+      Object.keys(updates).some((key) => !allowedKeys.includes(key))
+    ) {
+      return res.status(400).json({ message: 'Provide a supported conversation update' });
+    }
+
+    if (
+      Object.hasOwn(updates, 'title') &&
+      (typeof updates.title !== 'string' || !updates.title.trim() || updates.title.trim().length > 100)
+    ) {
+      return res.status(400).json({ message: 'Conversation title must be between 1 and 100 characters' });
+    }
+    if (
+      (Object.hasOwn(updates, 'isPinned') && typeof updates.isPinned !== 'boolean') ||
+      (Object.hasOwn(updates, 'isArchived') && typeof updates.isArchived !== 'boolean')
+    ) {
+      return res.status(400).json({ message: 'Pin and archive values must be boolean' });
+    }
+
+    const conversation = await AIConversation.findOne({
+      _id: conversationId,
+      owner: req.user._id,
+      role: req.user.role,
+    });
+    if (!conversation) {
+      return res.status(404).json({ message: 'Conversation not found' });
+    }
+
+    if (Object.hasOwn(updates, 'title')) conversation.title = updates.title.trim();
+    if (Object.hasOwn(updates, 'isPinned')) conversation.isPinned = updates.isPinned;
+    if (Object.hasOwn(updates, 'isArchived')) conversation.isArchived = updates.isArchived;
+    await conversation.save();
+    res.status(200).json({ conversation });
   } catch (error) {
     next(error);
   }
@@ -155,6 +210,7 @@ const getStudentConversationMessages = async (req, res, next) => {
 
 module.exports = {
   listConversations,
+  updateConversation,
   getConversationMessages,
   deleteConversation,
   listStudentConversations,
