@@ -5,6 +5,7 @@ import { extractCopilotContext, type GridContextInput } from './gridContext'
 import type { CopilotAction, CopilotChatMessage, CopilotPayload } from './types'
 
 const promptChips = [
+  'Create a table',
   'Clean & Standardize Data',
   'Write Formula',
   'Summarize Insights',
@@ -83,10 +84,15 @@ export function CopilotDrawer({
   const applyMessage = async (messageId: string) => {
     const message = messages.find((item) => item.id === messageId)
     if (!message?.payload) return
-    await executeCopilotActions(message.payload.actions, executionContext)
-    setMessages((current) => current.map((item) =>
-      item.id === messageId ? { ...item, applied: true } : item
-    ))
+    setError('')
+    try {
+      await executeCopilotActions(message.payload.actions, executionContext)
+      setMessages((current) => current.map((item) =>
+        item.id === messageId ? { ...item, applied: true } : item
+      ))
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to apply the spreadsheet actions.')
+    }
   }
 
   const actionPreview = (action: CopilotAction) => {
@@ -123,7 +129,7 @@ export function CopilotDrawer({
       </div>
       <div className="excel-copilot-messages" aria-live="polite">
         {messages.length === 0 && (
-          <p className="excel-copilot-empty">Ask Kimbi to analyze, clean, formula, chart, or summarize your selected sheet data.</p>
+          <p className="excel-copilot-empty">Ask Kimbi to create an editable table, analyze, clean, formula, chart, or summarize your sheet data.</p>
         )}
         {messages.map((message) => (
           <article className={`excel-copilot-message ${message.role}`} key={message.id}>

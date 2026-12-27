@@ -20,6 +20,7 @@ const permissionCatalog = [
   { key: 'learning.progress.read', category: 'Learning', label: 'View own course progress', roles: ['student'] },
   { key: 'payments.create', category: 'Payments', label: 'Start course payments', roles: ['student'] },
   { key: 'payments.status.read', category: 'Payments', label: 'View payment status', roles: ['student'] },
+  { key: 'school.fees.pay', category: 'Payments', label: 'Pay school fees with M-PESA', roles: ['student'] },
   { key: 'learning.assignments.read', category: 'Learning tools', label: 'View assignments', roles: ['student', 'instructor', 'admin', 'superadmin'] },
   { key: 'learning.assignments.create', category: 'Learning tools', label: 'Create assignments', roles: ['instructor', 'admin', 'superadmin'] },
   { key: 'learning.assignments.update', category: 'Learning tools', label: 'Update assignments', roles: ['instructor', 'admin', 'superadmin'] },
@@ -56,6 +57,16 @@ const permissionCatalog = [
   { key: 'ai.conversations.read', category: 'AI tools', label: 'View own AI conversations', roles: ['student', 'instructor', 'admin', 'superadmin'] },
   { key: 'ai.conversations.delete', category: 'AI tools', label: 'Delete own AI conversations', roles: ['student', 'instructor', 'admin', 'superadmin'] },
   { key: 'ai.generate', category: 'AI tools', label: 'Use AI tools', roles: ['student', 'instructor', 'admin', 'superadmin'] },
+  { key: 'ai.live_data.read', category: 'AI tools', label: 'Allow AI to use a bounded, read-only snapshot of live LMS records', roles: ['instructor', 'admin'], defaultAllowed: false },
+  { key: 'ai.controls.manage', category: 'AI tools', label: 'Manage AI access for linked accounts', roles: ['instructor', 'admin'] },
+  { key: 'ai.feature.tutor', category: 'AI features', label: 'AI course tutor', roles: ['student'] },
+  { key: 'ai.feature.quiz', category: 'AI features', label: 'AI practice quizzes', roles: ['student'] },
+  { key: 'ai.feature.summary', category: 'AI features', label: 'AI lesson summaries', roles: ['student'] },
+  { key: 'ai.feature.recommendations', category: 'AI features', label: 'AI course recommendations', roles: ['student'] },
+  { key: 'ai.feature.instructor_draft', category: 'AI features', label: 'AI instructor drafts', roles: ['instructor'] },
+  { key: 'ai.feature.timetable_draft', category: 'AI features', label: 'AI timetable drafts', roles: ['instructor', 'admin', 'superadmin'] },
+  { key: 'ai.feature.admin_assistant', category: 'AI features', label: 'AI admin assistant', roles: ['admin'] },
+  { key: 'ai.feature.platform_assistant', category: 'AI features', label: 'AI platform assistant', roles: ['superadmin'] },
   { key: 'ai.history.read', category: 'AI tools', label: 'View student AI history', roles: ['admin', 'superadmin'] },
   { key: 'admin.metrics.read', category: 'Administration', label: 'View platform metrics', roles: ['admin', 'superadmin'] },
   { key: 'admin.users.read', category: 'Administration', label: 'View user accounts', roles: ['admin', 'superadmin'] },
@@ -66,7 +77,10 @@ const permissionByKey = new Map(permissionCatalog.map((permission) => [permissio
 const configurableRoles = ['student', 'instructor', 'admin'];
 
 const getRoleDefaults = (role) => Object.fromEntries(
-  permissionCatalog.map(({ key, roles }) => [key, role === 'superadmin' || roles.includes(role)])
+  permissionCatalog.map(({ key, roles, defaultAllowed }) => [
+    key,
+    role === 'superadmin' || (roles.includes(role) && defaultAllowed !== false),
+  ])
 );
 
 const toPlainPermissions = (permissions) => {

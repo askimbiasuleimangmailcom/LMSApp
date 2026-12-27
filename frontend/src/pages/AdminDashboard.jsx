@@ -9,6 +9,7 @@ import RichTextEditor from '../components/RichTextEditor.jsx'
 import { useAuth } from '../context/useAuth.js'
 import UserAvatar from '../components/UserAvatar.jsx'
 import AdminPermissionsPanel from '../components/AdminPermissionsPanel.jsx'
+import AIAccessManager from '../components/AIAccessManager.jsx'
 import BrandingSettingsPanel from '../components/BrandingSettingsPanel.jsx'
 import { confirmAction, promptAction } from '../services/actionFeedback.js'
 
@@ -84,6 +85,7 @@ function AdminDashboard() {
   const tabs = [
     ...(isSuperAdmin || can('admin.metrics.read') ? [['overview', 'Overview']] : []),
     ...(isSuperAdmin || can('admin.users.read') ? [['users', 'Users & roles']] : []),
+    ...(!isSuperAdmin && can('ai.controls.manage') ? [['ai-controls', 'AI controls']] : []),
     ...(isSuperAdmin ? [
       ['courses', 'Courses'],
       ['enrollments', 'Enrollments'],
@@ -142,6 +144,7 @@ function AdminDashboard() {
           {activeTab === 'enrollments' && isSuperAdmin && <EnrollmentsPanel />}
           {activeTab === 'audit' && isSuperAdmin && <AuditPanel />}
           {activeTab === 'permissions' && isSuperAdmin && <AdminPermissionsPanel />}
+          {activeTab === 'ai-controls' && !isSuperAdmin && can('ai.controls.manage') && <AIAccessManager />}
           {activeTab === 'branding' && isSuperAdmin && <BrandingSettingsPanel />}
 
           <p className="admin-permission-note">
@@ -831,12 +834,21 @@ function AuditPanel() {
   const [page, setPage] = useState(1)
   const [search, setSearch] = useState('')
   const [entityType, setEntityType] = useState('all')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   useEffect(() => {
     let active = true
-    api.get('/admin/audit-logs', { params: { page, limit: 25, search, entityType } })
+    api.get('/admin/audit-logs', { params: {
+      page,
+      limit: 25,
+      search,
+      entityType,
+      from: from ? new Date(from).toISOString() : undefined,
+      to: to ? new Date(to).toISOString() : undefined,
+    } })
       .then(({ data }) => {
         if (!active) return
         setLogs(data.logs)
@@ -850,7 +862,7 @@ function AuditPanel() {
         if (active) setLoading(false)
       })
     return () => { active = false }
-  }, [page, search, entityType])
+  }, [page, search, entityType, from, to])
 
   return (
     <section className="card users-panel">
@@ -866,6 +878,8 @@ function AuditPanel() {
           <option value="course">Courses</option>
           <option value="enrollment">Enrollments</option>
         </select>
+        <label className="field"><span>From</span><input className="input" type="datetime-local" step="1" aria-label="Audit history from date and time" value={from} onChange={(event) => { setFrom(event.target.value); setPage(1) }} /></label>
+        <label className="field"><span>To</span><input className="input" type="datetime-local" step="1" aria-label="Audit history to date and time" value={to} onChange={(event) => { setTo(event.target.value); setPage(1) }} /></label>
       </div>
       {error && <p className="alert" role="alert">{error}</p>}
       {loading ? <div className="empty-state">Loading audit history...</div> : logs.length === 0 ? (

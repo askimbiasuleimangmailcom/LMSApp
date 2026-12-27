@@ -19,6 +19,15 @@ export type CopilotExecutionContext = {
   rows: ActionGridRow[]
   columns: ActionColumn[]
   selectedRange: { start: CellAddress; end: CellAddress }
+  ensureRange?: (
+    rowCount: number,
+    columnCount: number,
+    values: unknown[][],
+    start: CellAddress
+  ) => Promise<{
+    rows: ActionGridRow[]
+    columns: ActionColumn[]
+  }>
   setRows: (updater: (current: ActionGridRow[]) => ActionGridRow[]) => void
   updateCell: (rowId: string, columnKey: string, value: unknown) => Promise<void>
   addConditionalRule: (range: { start: CellAddress; end: CellAddress }, rule: NonNullable<CopilotAction['rule']>) => void
@@ -76,6 +85,22 @@ export const executeCopilotActions = async (
     if (!range) continue
 
     if (action.type === 'setRange' || action.type === 'clearRange') {
+      if (action.type === 'setRange' && context.ensureRange) {
+        const values = action.values || []
+        const rowCount = range.end.row + 1
+        const columnCount = range.end.column + 1
+        const rangeRows = range.end.row - range.start.row + 1
+        const rangeColumns = range.end.column - range.start.column + 1
+        if (rangeRows > 100 || rangeColumns > 50 || rangeRows * rangeColumns > 5000) {
+          throw new Error('AI table output is limited to 100 rows, 50 columns, and 5,000 cells.')
+        }
+        if (values.length > rangeRows || values.some((row) => row.length > rangeColumns)) {
+          throw new Error('AI table values do not fit within the requested spreadsheet range.')
+        }
+        const expanded = await context.ensureRange(rowCount, columnCount, values, range.start)
+        context.rows = expanded.rows
+        context.columns = expanded.columns
+      }
       for (let rowIndex = range.start.row; rowIndex <= range.end.row; rowIndex += 1) {
         for (let columnIndex = range.start.column; columnIndex <= range.end.column; columnIndex += 1) {
           const row = context.rows[rowIndex]

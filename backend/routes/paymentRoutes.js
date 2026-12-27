@@ -4,7 +4,9 @@ const {
   c2bConfirmation,
   c2bValidation,
   getCoursePaymentStatus,
+  getSchoolFeePaymentStatus,
   getPaymentStatus,
+  startSchoolFeePayment,
   startPayment,
   stkCallback,
 } = require('../controllers/paymentController');
@@ -30,6 +32,8 @@ router.post('/callback/c2b-validation', callbackLimit, c2bValidation);
 router.post('/callback/c2b-confirmation', callbackLimit, c2bConfirmation);
 
 router.post('/', protect, authorize('student'), requirePermission('payments.create'), paymentLimit, startPayment);
+router.post('/school-fees', protect, authorize('student'), requirePermission('school.fees.pay'), paymentLimit, startSchoolFeePayment);
+router.get('/school-fees/:paymentId', protect, authorize('student'), requirePermission('school.fees.pay'), getSchoolFeePaymentStatus);
 router.get('/course/:courseId', protect, authorize('student'), requirePermission('payments.status.read'), getCoursePaymentStatus);
 router.get('/:paymentId', protect, authorize('student'), requirePermission('payments.status.read'), getPaymentStatus);
 

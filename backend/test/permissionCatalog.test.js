@@ -54,6 +54,16 @@ test('personal timetable permissions are limited to student accounts by default'
   assert.equal(admin['school.personal-timetable.manage'], false);
 });
 
+test('live LMS record access is disabled by default and can be enabled by Super Admin per staff role', () => {
+  const instructor = getRoleDefaults('instructor');
+  const admin = getRoleDefaults('admin');
+  const enabledInstructor = resolveRolePermissions('instructor', { 'ai.live_data.read': true });
+
+  assert.equal(instructor['ai.live_data.read'], false);
+  assert.equal(admin['ai.live_data.read'], false);
+  assert.equal(enabledInstructor['ai.live_data.read'], true);
+});
+
 test('Super Admin has every catalog permission and cannot be restricted by saved settings', () => {
   const permissions = getRoleDefaults('superadmin');
   const savedPermissions = Object.fromEntries(

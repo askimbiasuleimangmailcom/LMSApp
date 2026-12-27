@@ -7,6 +7,7 @@ import AdminPermissionsPanel from '../components/AdminPermissionsPanel.jsx'
 import BrandingSettingsPanel from '../components/BrandingSettingsPanel.jsx'
 import SchoolTimetablePanel from '../components/SchoolTimetablePanel.jsx'
 import StudentPersonalTimetablePanel from '../components/StudentPersonalTimetablePanel.jsx'
+import SchoolFeePaymentPanel from '../components/SchoolFeePaymentPanel.jsx'
 import SchoolModal from '../components/SchoolModal.jsx'
 import {
   DynamicTablesPanel,
@@ -426,9 +427,9 @@ function SchoolManagement() {
                   onMark={markAttendance}
                 />
               )}
-              {activeTab === 'fees' && <FeesPanel records={records} isAdmin={isAdmin} showBalances={user?.role !== 'instructor'} students={data.students} balances={data.balances} onAdd={beginCreate} onEdit={beginEdit} onDelete={(record) => deleteRecord('fees', record)} onReceipt={setReceipt} />}
+              {activeTab === 'fees' && <FeesPanel records={records} isAdmin={isAdmin} isStudent={user?.role === 'student'} showBalances={user?.role !== 'instructor'} students={data.students} balances={data.balances} onAdd={beginCreate} onEdit={beginEdit} onDelete={(record) => deleteRecord('fees', record)} onReceipt={setReceipt} />}
               {activeTab === 'results' && (
-                <ResultsPanel records={records} isAdmin={isAdmin} students={data.students} classes={data.classes} onAdd={beginCreate} onEdit={beginEdit} onDelete={(record) => deleteRecord('results', record)} />
+                <ResultsPanel records={records} canManage={isAdmin || user?.role === 'instructor'} students={data.students} classes={data.classes} onAdd={beginCreate} onEdit={beginEdit} onDelete={(record) => deleteRecord('results', record)} />
               )}
               {activeTab === 'reports' && <ReportsPanel data={data} showFinancials={user?.role !== 'instructor'} isAdmin={isAdmin} classes={data.classes} />}
               {activeTab === 'users' && <SchoolUsersPanel />}
@@ -698,10 +699,11 @@ function AttendancePanel({ records, canEdit, students, classes, classId, date, s
   )
 }
 
-function FeesPanel({ records, isAdmin, showBalances, students, onAdd, onEdit, onDelete, balances, onReceipt }) {
+function FeesPanel({ records, isAdmin, isStudent, showBalances, students, onAdd, onEdit, onDelete, balances, onReceipt }) {
   const labels = useSchoolLabels()
   return (
     <>
+      {isStudent && <SchoolFeePaymentPanel />}
       <RecordsTable
         title={labels.feePayments}
         description="Payment history recorded in Kenyan Shillings."
@@ -720,7 +722,7 @@ function FeesPanel({ records, isAdmin, showBalances, students, onAdd, onEdit, on
   )
 }
 
-function ResultsPanel({ records, isAdmin, students, classes, onAdd, onEdit, onDelete }) {
+function ResultsPanel({ records, canManage, students, classes, onAdd, onEdit, onDelete }) {
   const labels = useSchoolLabels()
   return (
     <RecordsTable
@@ -728,10 +730,10 @@ function ResultsPanel({ records, isAdmin, students, classes, onAdd, onEdit, onDe
       description={`${labels.marks} entered by ${labels.classTeacher.toLowerCase()}s.`}
       records={records}
       empty="No examination results have been entered yet."
-      action={(isAdmin || classes.length > 0) && students.length > 0 && classes.length > 0 ? onAdd : null}
+      action={canManage && students.length > 0 && classes.length > 0 ? onAdd : null}
       actionLabel="Enter marks"
       type="results"
-      canEdit={isAdmin || classes.length > 0}
+      canEdit={canManage}
       onEdit={onEdit}
       onDelete={onDelete}
     />

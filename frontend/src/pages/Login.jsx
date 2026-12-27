@@ -13,7 +13,7 @@ function Login() {
   const { branding } = useAppearance()
   const navigate = useNavigate()
   const location = useLocation()
-  const [form, setForm] = useState({ role: 'student', email: '', password: '' })
+  const [form, setForm] = useState({ email: '', password: '' })
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [emailLoginMode, setEmailLoginMode] = useState(false)
@@ -65,11 +65,11 @@ function Login() {
   const handleGoogleCredential = useCallback(async (credential) => {
     try {
       setError('')
-      finishSignIn(await loginWithGoogle(credential, form.role))
+      finishSignIn(await loginWithGoogle(credential))
     } catch (requestError) {
       setError(requestError.response?.data?.message || 'Unable to sign in with Google')
     }
-  }, [finishSignIn, form.role, loginWithGoogle])
+  }, [finishSignIn, loginWithGoogle])
 
   const requestEmailLoginCode = async () => {
     setEmailBusy(true)
@@ -198,26 +198,10 @@ function Login() {
         <div className="auth-card">
           <AuthBrand />
           <h1>Welcome back</h1>
-          <p>{emailLoginMode ? 'Sign in to a student account using a one-time email code.' : 'Choose your account type to continue to the right workspace.'}</p>
+          <p>{emailLoginMode ? 'Sign in to a student account using a one-time email code.' : 'Sign in to continue to your workspace.'}</p>
           {error && <p className="alert" role="alert">{error}</p>}
           {notice && <p className="admin-notice" role="status">{notice}</p>}
           <form className="auth-form" onSubmit={handleSubmit}>
-            {!emailLoginMode && (
-              <div className="field">
-                <label htmlFor="login-role">Sign in as</label>
-                <select
-                  id="login-role"
-                  className="select"
-                  value={form.role}
-                  onChange={(event) => setForm({ ...form, role: event.target.value })}
-                >
-                  <option value="student">Student</option>
-                  <option value="instructor">Instructor</option>
-                  <option value="admin">Sub Admin</option>
-                  <option value="superadmin">Super Admin</option>
-                </select>
-              </div>
-            )}
             <div className="field"><label htmlFor="login-email">Email address</label><input id="login-email" className="input" type="email" autoComplete="email" autoCapitalize="none" spellCheck="false" required value={form.email} disabled={emailLoginMode && emailCodeSent} onChange={(event) => setForm({ ...form, email: event.target.value })} /></div>
             {!emailLoginMode && <PasswordInput id="login-password" label="Password" autoComplete="current-password" required value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} />}
             {emailLoginMode && emailCodeSent && (
@@ -259,13 +243,11 @@ function Login() {
               </button>
             </>
           )}
-          {form.role === 'student' && (
-            <p className="auth-switch">
-              {emailLoginMode
-                ? <>Prefer your password? <button className="text-button" type="button" onClick={() => switchEmailLoginMode(false)}>Sign in with password</button></>
-                : <>Student? <button className="text-button" type="button" onClick={() => switchEmailLoginMode(true)}>Sign in with an email code</button></>}
-            </p>
-          )}
+          <p className="auth-switch">
+            {emailLoginMode
+              ? <>Prefer your password? <button className="text-button" type="button" onClick={() => switchEmailLoginMode(false)}>Sign in with password</button></>
+              : <>Student? <button className="text-button" type="button" onClick={() => switchEmailLoginMode(true)}>Sign in with an email code</button></>}
+          </p>
           {googleClientId && (
             <div className="google-sign-in">
               <span className="google-divider">or continue with</span>

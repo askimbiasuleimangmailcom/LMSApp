@@ -2,12 +2,16 @@ const crypto = require('node:crypto');
 const Course = require('../models/Course');
 const Enrollment = require('../models/Enrollment');
 const Payment = require('../models/Payment');
+const SchoolClass = require('../models/SchoolClass');
+const SchoolFeePayment = require('../models/SchoolFeePayment');
+const SchoolStudent = require('../models/SchoolStudent');
 const mpesa = require('../services/mpesaService');
 const hasCourseAccess = require('../utils/courseAccess');
 
 const isValidId = (id) => typeof id === 'string' && /^[0-9a-fA-F]{24}$/.test(id);
 const ACCESS_PERIOD_MS = 24 * 60 * 60 * 1000;
 const PAYMENT_EXPIRY_MS = 5 * 60 * 1000;
+const SCHOOL_FEE_TERM = 'School fees';
 
 const paymentResponse = (payment) => ({
   _id: payment._id,
@@ -47,6 +51,166 @@ const getPaymentItems = (payment) => payment.items?.length
     subscriptionDays: payment.subscriptionDays,
     amountKes: payment.amountKes,
   }];
+
+const schoolFeePaymentResponse = (payment) => ({
+  _id: payment._id,
+  amountKes: payment.amountKes,
+  method: payment.method,
+  reference: payment.mpesaReference,
+  status: payment.status,
+  receiptNumber: payment.receiptNumber || '',
+  failureReason: payment.failureReason || '',
+  expiresAt: payment.expiresAt || null,
+  paybillShortcode: payment.method === 'paybill' ? mpesa.getShortcode('c2b') : '',
+});
+
+const getLinkedSchoolStudent = async (user) => {
+  const admissionNumber = (user.profile?.admissionNumber || user.profile?.studentId || '').trim().toUpperCase();
+  const filter = {
+    isActive: true,
+    $or: [
+      { user: user._id },
+      ...(admissionNumber ? [{ admissionNumber }] : []),
+    ],
+  };
+  return SchoolStudent.findOne(filter).populate('class', 'name termFeeKes');
+};
+
+const startSchoolFeePayment = async (req, res, next) => {
+  try {
+    const { amountKes, method, phoneNumber } = req.body || {};
+    if (!['stk_push', 'paybill'].includes(method)) {
+      return res.status(400).json({ message: 'Select STK Push or Paybill' });
+    }
+    if (!Number.isSafeInteger(amountKes) || amountKes < 1 || amountKes > 10000000) {
+      return res.status(400).json({ message: 'Enter a whole-number school fee amount in KES' });
+    }
+    let normalizedPhone = '';
+    try {
+      mpesa.assertCredentials(method === 'stk_push');
+    } catch (error) {
+      return res.status(503).json({ message: error.message });
+    }
+    if (method === 'stk_push') {
+      normalizedPhone = mpesa.normalizePhoneNumber(phoneNumber);
+      if (!normalizedPhone) {
+        return res.status(400).json({ message: 'Enter a valid Kenyan M-PESA phone number' });
+      }
+    }
+
+    const student = await getLinkedSchoolStudent(req.user);
+    if (!student?.class) {
+      return res.status(404).json({ message: 'Your student fee account is not linked to an active class. Contact your school administrator.' });
+    }
+    await SchoolFeePayment.updateMany(
+      { student: student._id, status: 'pending', expiresAt: { $lte: new Date() } },
+      {
+        $set: {
+          status: 'expired',
+          failureReason: 'Payment not received within 5 minutes. Start a new payment to try again.',
+        },
+      }
+    );
+    const pending = await SchoolFeePayment.findOne({
+      student: student._id,
+      status: 'pending',
+      expiresAt: { $gt: new Date() },
+    }).sort({ createdAt: -1 });
+    if (pending) {
+      return res.status(409).json({
+        message: 'A school fee payment is already pending. Complete it or wait for it to expire before starting another.',
+        payment: schoolFeePaymentResponse(pending),
+      });
+    }
+
+    const totals = await SchoolFeePayment.aggregate([
+      {
+        $match: {
+          student: student._id,
+          $or: [{ status: 'paid' }, { status: { $exists: false } }],
+        },
+      },
+      { $group: { _id: null, paidKes: { $sum: '$amountKes' } } },
+    ]);
+    const balanceKes = Math.max(0, (student.class.termFeeKes || 0) - (totals[0]?.paidKes || 0));
+    if (balanceKes < 1) {
+      return res.status(409).json({ message: 'There is no outstanding school fee balance for your account' });
+    }
+    if (amountKes > balanceKes) {
+      return res.status(400).json({ message: `Payment cannot exceed your outstanding balance of KES ${balanceKes.toLocaleString()}` });
+    }
+
+    let payment;
+    try {
+      payment = await SchoolFeePayment.create({
+        student: student._id,
+        amountKes,
+        term: SCHOOL_FEE_TERM,
+        recordedBy: req.user._id,
+        status: 'pending',
+        method,
+        mpesaReference: `LMSFEE${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
+        phoneNumber: normalizedPhone,
+        paidAt: null,
+        expiresAt: new Date(Date.now() + PAYMENT_EXPIRY_MS),
+      });
+    } catch (error) {
+      if (error.code === 11000) {
+        return res.status(409).json({ message: 'A school fee payment is already pending. Complete it or wait for it to expire before starting another.' });
+      }
+      throw error;
+    }
+
+    if (method === 'stk_push') {
+      try {
+        const stkResponse = await mpesa.startStkPush({
+          phoneNumber: normalizedPhone,
+          amountKes: payment.amountKes,
+          reference: payment.mpesaReference,
+          description: 'School fees',
+        });
+        payment.checkoutRequestId = stkResponse.CheckoutRequestID;
+        payment.merchantRequestId = stkResponse.MerchantRequestID;
+        payment.expiresAt = new Date(Date.now() + PAYMENT_EXPIRY_MS);
+        await payment.save();
+      } catch (error) {
+        payment.status = 'failed';
+        payment.failureReason = error.message.slice(0, 250);
+        await payment.save();
+        return res.status(502).json({
+          message: 'Could not start the M-PESA prompt. Check the sandbox configuration and try again.',
+        });
+      }
+    }
+
+    return res.status(201).json({ payment: schoolFeePaymentResponse(payment) });
+  } catch (error) {
+    return next(error);
+  }
+};
+
+const getSchoolFeePaymentStatus = async (req, res, next) => {
+  try {
+    if (!isValidId(req.params.paymentId)) {
+      return res.status(400).json({ message: 'Invalid payment ID' });
+    }
+    const student = await getLinkedSchoolStudent(req.user);
+    if (!student) return res.status(404).json({ message: 'School fee account not found' });
+    const payment = await SchoolFeePayment.findOne({
+      _id: req.params.paymentId,
+      student: student._id,
+    });
+    if (!payment) return res.status(404).json({ message: 'Payment not found' });
+    if (payment.status === 'pending' && payment.expiresAt <= new Date()) {
+      payment.status = 'expired';
+      payment.failureReason = 'Payment not received within 5 minutes. Start a new payment to try again.';
+      await payment.save();
+    }
+    return res.status(200).json({ payment: schoolFeePaymentResponse(payment) });
+  } catch (error) {
+    return next(error);
+  }
+};
 
 const createCourseAccess = async (payment) => {
   const items = getPaymentItems(payment);
@@ -435,7 +599,36 @@ const stkCallback = async (req, res, next) => {
     if (!result?.CheckoutRequestID) return res.sendStatus(200);
     const payment = await Payment.findOne({ checkoutRequestId: result.CheckoutRequestID });
     if (!payment) {
-      console.warn('Received M-PESA STK callback for an unknown checkout request');
+      const schoolFeePayment = await SchoolFeePayment.findOne({ checkoutRequestId: result.CheckoutRequestID });
+      if (!schoolFeePayment) {
+        console.warn('Received M-PESA STK callback for an unknown checkout request');
+        return res.sendStatus(200);
+      }
+      if (schoolFeePayment.status === 'paid') return res.sendStatus(200);
+      if (String(result.ResultCode) !== '0') {
+        await SchoolFeePayment.updateOne(
+          { _id: schoolFeePayment._id, status: 'pending' },
+          {
+            $set: {
+              status: String(result.ResultCode) === '1032' ? 'cancelled' : 'failed',
+              failureReason: String(result.ResultDesc || 'M-PESA payment was not completed').slice(0, 250),
+            },
+          }
+        );
+        return res.sendStatus(200);
+      }
+      const items = result.CallbackMetadata?.Item || [];
+      const metadata = Object.fromEntries(items.map((item) => [item.Name, item.Value]));
+      const amountKes = Number(metadata.Amount);
+      const receiptNumber = String(metadata.MpesaReceiptNumber || '');
+      if (amountKes !== schoolFeePayment.amountKes || !receiptNumber) {
+        console.warn('M-PESA school fee callback did not match the expected amount or receipt');
+        return res.sendStatus(200);
+      }
+      await SchoolFeePayment.updateOne(
+        { _id: schoolFeePayment._id, status: 'pending' },
+        { $set: { status: 'paid', receiptNumber, paidAt: new Date(), failureReason: '' } }
+      );
       return res.sendStatus(200);
     }
     if (payment.status === 'paid') {
@@ -486,7 +679,14 @@ const c2bValidation = async (req, res, next) => {
       status: 'pending',
       expiresAt: { $gt: new Date() },
     });
-    if (!payment || !Number.isInteger(amountKes) || amountKes !== payment.amountKes) {
+    const schoolFeePayment = payment ? null : await SchoolFeePayment.findOne({
+      mpesaReference: reference,
+      method: 'paybill',
+      status: 'pending',
+      expiresAt: { $gt: new Date() },
+    });
+    const expectedAmount = payment?.amountKes ?? schoolFeePayment?.amountKes;
+    if (!expectedAmount || !Number.isInteger(amountKes) || amountKes !== expectedAmount) {
       return acceptC2B(res, 1, 'Invalid account reference or amount');
     }
     return acceptC2B(res);
@@ -509,9 +709,27 @@ const c2bConfirmation = async (req, res, next) => {
     }
 
     const payment = await Payment.findOne({ reference, method: 'paybill' });
-    if (!payment || payment.amountKes !== amountKes) {
+    const schoolFeePayment = payment ? null : await SchoolFeePayment.findOne({
+      mpesaReference: reference,
+      method: 'paybill',
+    });
+    const expectedAmount = payment?.amountKes ?? schoolFeePayment?.amountKes;
+    if (!expectedAmount || expectedAmount !== amountKes) {
       console.warn('Received M-PESA C2B confirmation without a matching payment');
       return acceptC2B(res, 1, 'No matching payment');
+    }
+    if (schoolFeePayment) {
+      if (schoolFeePayment.status === 'paid' && schoolFeePayment.receiptNumber === receiptNumber) {
+        return acceptC2B(res);
+      }
+      if (!['pending', 'expired'].includes(schoolFeePayment.status)) {
+        return acceptC2B(res, 1, 'Payment is not pending');
+      }
+      await SchoolFeePayment.updateOne(
+        { _id: schoolFeePayment._id, status: { $in: ['pending', 'expired'] } },
+        { $set: { status: 'paid', receiptNumber, paidAt: new Date(), failureReason: '' } }
+      );
+      return acceptC2B(res);
     }
     if (payment.status === 'paid' && payment.receiptNumber === receiptNumber) {
       await createCourseAccess(payment);
@@ -532,7 +750,9 @@ module.exports = {
   c2bConfirmation,
   c2bValidation,
   getCoursePaymentStatus,
+  getSchoolFeePaymentStatus,
   getPaymentStatus,
+  startSchoolFeePayment,
   startPayment,
   stkCallback,
 };

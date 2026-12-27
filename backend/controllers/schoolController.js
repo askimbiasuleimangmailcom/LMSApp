@@ -151,17 +151,28 @@ const getOverview = handle(async (req, res) => {
         .sort({ name: 1 }).populate('teacher', 'name email').lean(),
     admin ? User.find({ role: 'instructor', isActive: true }).select('name email profile.specialization profile.subjects').sort({ name: 1 }).lean() : [],
     SchoolAttendance.find({ ...attendanceScope, date: todayRange() }).populate(populateStudent).sort({ date: -1 }).limit(200).lean(),
-    feeFilter ? SchoolFeePayment.find(feeFilter).populate(populateStudent).sort({ paidAt: -1 }).limit(100).lean() : [],
+    feeFilter ?     SchoolFeePayment.find({
+      ...feeFilter,
+      $or: [{ status: 'paid' }, { status: { $exists: false } }],
+    }).populate(populateStudent).sort({ paidAt: -1 }).limit(100).lean() : [],
     SchoolResult.find(visibleRecords).populate(populateStudent).sort({ createdAt: -1 }).limit(100).lean(),
     SchoolStudent.countDocuments({ ...visibleStudents, isActive: true }),
     SchoolAttendance.countDocuments({ ...attendanceScope, date: todayRange() }),
-    admin ? SchoolFeePayment.aggregate([{ $group: { _id: null, total: { $sum: '$amountKes' } } }]) : [],
+    admin ? SchoolFeePayment.aggregate([
+      { $match: { $or: [{ status: 'paid' }, { status: { $exists: false } }] } },
+      { $group: { _id: null, total: { $sum: '$amountKes' } } },
+    ]) : [],
   ]);
   const presentToday = attendance.filter(({ status }) => status === 'Present').length;
   const absentToday = attendance.filter(({ status }) => status === 'Absent').length;
   const canViewFinancials = admin || req.user.role === 'student';
   const paymentTotals = canViewFinancials ? await SchoolFeePayment.aggregate([
-    { $match: { student: { $in: students.map(({ _id }) => _id) } } },
+    {
+      $match: {
+        student: { $in: students.map(({ _id }) => _id) },
+        $or: [{ status: 'paid' }, { status: { $exists: false } }],
+      },
+    },
     { $group: { _id: '$student', total: { $sum: '$amountKes' } } },
   ]) : [];
   const collectedKes = admin

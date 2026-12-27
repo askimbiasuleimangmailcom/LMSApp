@@ -6,6 +6,7 @@ import CourseAccessBadge from '../components/CourseAccessBadge.jsx'
 import CourseThumbnail from '../components/CourseThumbnail.jsx'
 import { useAuth } from '../context/useAuth.js'
 import { confirmAction } from '../services/actionFeedback.js'
+import AIAccessManager from '../components/AIAccessManager.jsx'
 
 function InstructorDashboard() {
   const { user, can } = useAuth()
@@ -70,6 +71,7 @@ function InstructorDashboard() {
             </article>
           ))}
         </section>
+        {isInstructor && can('ai.controls.manage') && <AIAccessManager />}
         {pagination.pages > 1 && <div className="pagination-controls">
           <button className="btn btn-secondary" type="button" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Previous</button>
           <span>Page {page} of {pagination.pages} · {pagination.total} courses</span>

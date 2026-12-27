@@ -5,6 +5,7 @@ const CourseAsset = require('../models/CourseAsset');
 const {
   createCourse,
   getAllCourses,
+  getCourseById,
   getCourseMedia,
   updateCourse,
 } = require('../controllers/courseController');
@@ -101,6 +102,65 @@ test('only platform admins can include archived courses in the course manager li
 
   assert.equal(filters[0].status, undefined);
   assert.deepEqual(filters[1].status, { $ne: 'archived' });
+});
+
+test('course owners can load their course after instructor population', async (t) => {
+  const originalFindById = Course.findById;
+  const instructorId = '1123456789abcdef01234567';
+  const course = {
+    _id: '2123456789abcdef01234567',
+    instructor: { _id: instructorId, name: 'Course owner' },
+    description: 'A course description long enough for validation.',
+    lessons: [],
+    toObject() {
+      return {
+        _id: this._id,
+        instructor: this.instructor,
+        description: this.description,
+        lessons: this.lessons,
+      };
+    },
+  };
+  Course.findById = () => ({ populate: async () => course });
+  t.after(() => { Course.findById = originalFindById; });
+
+  const res = response();
+  await getCourseById({
+    params: { id: course._id },
+    user: { role: 'instructor', _id: instructorId },
+  }, res, (error) => { throw error; });
+
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.course._id, course._id);
+});
+
+test('instructors still cannot load another instructor’s course', async (t) => {
+  const originalFindById = Course.findById;
+  const course = {
+    _id: '2123456789abcdef01234567',
+    instructor: { _id: '3123456789abcdef01234567', name: 'Course owner' },
+    description: 'A course description long enough for validation.',
+    lessons: [],
+    toObject() {
+      return {
+        _id: this._id,
+        instructor: this.instructor,
+        description: this.description,
+        lessons: this.lessons,
+      };
+    },
+  };
+  Course.findById = () => ({ populate: async () => course });
+  t.after(() => { Course.findById = originalFindById; });
+
+  const res = response();
+  await getCourseById({
+    params: { id: course._id },
+    user: { role: 'instructor', _id: '1123456789abcdef01234567' },
+  }, res, (error) => { throw error; });
+
+  assert.equal(res.statusCode, 403);
+  assert.equal(res.body.message, 'You can only view your own courses');
 });
 
 test('course creators can choose paid access when creating a course', async (t) => {

@@ -9,8 +9,10 @@ const { getRichTextPlainText, sanitizeRichText } = require('../services/richText
 
 const isValidId = (id) => /^[0-9a-fA-F]{24}$/.test(id);
 const isPlatformAdmin = (user) => ['admin', 'superadmin'].includes(user.role);
-const canManageCourse = (user, course) =>
-  isPlatformAdmin(user) || course.instructor.toString() === user._id.toString();
+const canManageCourse = (user, course) => {
+  const instructorId = course.instructor?._id || course.instructor;
+  return isPlatformAdmin(user) || instructorId.toString() === user._id.toString();
+};
 const getCourseAccessSettingsError = ({ accessType, priceKes, subscriptionDays }) => {
   if (!['free', 'one_time', 'subscription'].includes(accessType)) {
     return 'Select a valid course access type';

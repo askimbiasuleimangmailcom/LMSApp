@@ -54,6 +54,7 @@ const SchoolResult = require('../models/SchoolResult');
 const SchoolStudent = require('../models/SchoolStudent');
 const User = require('../models/User');
 const { protect, authorize, requirePermission } = require('../middleware/authMiddleware');
+const auditDateFilter = require('../utils/auditDateFilter');
 const brandingLogoUpload = require('../middleware/brandingLogoUpload');
 const {
   createTimetableEntry,
@@ -178,7 +179,7 @@ router.delete('/branding/logo', administratorOnly, removeSchoolLogo);
 router.get('/audit-history', administratorOnly, handle(async (req, res) => {
   const page = Math.max(Number.parseInt(req.query.page, 10) || 1, 1);
   const limit = Math.min(Math.max(Number.parseInt(req.query.limit, 10) || 25, 1), 100);
-  const filter = {};
+  const filter = auditDateFilter(req.query);
   const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
   if (search) {
     const escaped = search.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

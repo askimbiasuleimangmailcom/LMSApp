@@ -1,30 +1,33 @@
+import { lazy, Suspense } from 'react'
 import { Route, Routes } from 'react-router-dom'
 import Home from '../pages/Home.jsx'
-import Contact from '../pages/Contact.jsx'
 import Login from '../pages/Login.jsx'
 import Register from '../pages/Register.jsx'
-import Dashboard from '../pages/Dashboard.jsx'
-import CourseCatalog from '../pages/CourseCatalog.jsx'
-import CourseCart from '../pages/CourseCart.jsx'
-import CourseDetails from '../pages/CourseDetails.jsx'
-import LearningView from '../pages/LearningView.jsx'
-import InstructorDashboard from '../pages/InstructorDashboard.jsx'
-import CreateCourse from '../pages/CreateCourse.jsx'
-import AdminDashboard from '../pages/AdminDashboard.jsx'
-import AdminAIHistory from '../pages/AdminAIHistory.jsx'
-import AIStudio from '../pages/AIStudio.jsx'
-import TwoFactorChallenge from '../pages/TwoFactorChallenge.jsx'
-import TwoFactorSettings from '../pages/TwoFactorSettings.jsx'
-import Profile from '../pages/Profile.jsx'
-import LMSWorkspace from '../pages/LMSWorkspace.jsx'
-import ChangePassword from '../pages/ChangePassword.jsx'
-import Announcements from '../pages/Announcements.jsx'
-import SchoolManagement from '../pages/SchoolManagement.jsx'
-import SpreadsheetWorkspace from '../pages/SpreadsheetWorkspace.jsx'
 import ProtectedRoute from '../components/ProtectedRoute.jsx'
+
+const Contact = lazy(() => import('../pages/Contact.jsx'))
+const Dashboard = lazy(() => import('../pages/Dashboard.jsx'))
+const CourseCatalog = lazy(() => import('../pages/CourseCatalog.jsx'))
+const CourseCart = lazy(() => import('../pages/CourseCart.jsx'))
+const CourseDetails = lazy(() => import('../pages/CourseDetails.jsx'))
+const LearningView = lazy(() => import('../pages/LearningView.jsx'))
+const InstructorDashboard = lazy(() => import('../pages/InstructorDashboard.jsx'))
+const CreateCourse = lazy(() => import('../pages/CreateCourse.jsx'))
+const AdminDashboard = lazy(() => import('../pages/AdminDashboard.jsx'))
+const AdminAIHistory = lazy(() => import('../pages/AdminAIHistory.jsx'))
+const AIStudio = lazy(() => import('../pages/AIStudio.jsx'))
+const TwoFactorChallenge = lazy(() => import('../pages/TwoFactorChallenge.jsx'))
+const TwoFactorSettings = lazy(() => import('../pages/TwoFactorSettings.jsx'))
+const Profile = lazy(() => import('../pages/Profile.jsx'))
+const LMSWorkspace = lazy(() => import('../pages/LMSWorkspace.jsx'))
+const ChangePassword = lazy(() => import('../pages/ChangePassword.jsx'))
+const Announcements = lazy(() => import('../pages/Announcements.jsx'))
+const SchoolManagement = lazy(() => import('../pages/SchoolManagement.jsx'))
+const SpreadsheetWorkspace = lazy(() => import('../pages/SpreadsheetWorkspace.jsx'))
 
 function AppRoutes() {
   return (
+    <Suspense fallback={<main className="page"><div className="container"><div className="empty-state" role="status">Loading page…</div></div></main>}>
     <Routes>
       <Route path="/" element={<Home />} />
       <Route path="/contact" element={<Contact />} />
@@ -90,6 +93,7 @@ function AppRoutes() {
 
       <Route path="*" element={<div>404 — Page not found</div>} />
     </Routes>
+    </Suspense>
   )
 }
 

@@ -130,6 +130,7 @@ a { text-decoration: none; }
 .course-card-heading { display:grid; align-content:start; justify-items:start; gap:12px; }
 .course-card-body h2 { display:-webkit-box; min-height:2.7em; margin:0; overflow:hidden; color:var(--ink); font-size:16px; line-height:1.35; -webkit-box-orient:vertical; -webkit-line-clamp:2; }
 .course-card .course-access-badge { margin-top:0; }
+.course-card .course-thumbnail-frame--portrait { aspect-ratio:16 / 9; }
 .course-meta { display:flex; justify-content:space-between; gap:12px; margin-top:15px; color:#667085; font-size:11px; }
 .course-price { margin:12px 0 0; color:var(--brand-text); font-size:13px; font-weight:800; }
 .course-cart-button { width:100%; margin-top:10px; }
@@ -1244,6 +1245,8 @@ html[data-theme="dark"] .branding-notice { border-color:#176b48; background:#123
 .school-stat-card>small { color:var(--muted-ink); font-size:11px; }
 .school-overview-grid { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(280px,.8fr); gap:16px; }
 .school-panel { min-width:0; padding:21px; }
+.school-fee-payment-entry { display:grid; justify-items:start; gap:14px; margin-bottom:20px; }
+.school-fee-payment-panel { width:100%; padding:21px; }
 .school-panel-heading { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:17px; }
 .school-panel-heading h2 { margin:0; color:var(--ink); font-size:18px; }
 .school-panel-heading p { margin:5px 0 0; color:var(--muted-ink); font-size:12px; }
@@ -1384,6 +1387,8 @@ html[data-theme="dark"] .branding-notice { border-color:#176b48; background:#123
 .school-excel-table { padding:0; overflow:hidden; }
 .school-excel-table>.school-panel-heading { padding:14px 16px 10px; }
 .excel-workbook { position:relative; min-width:0; background:#fff; border-top:1px solid #d8dee8; }
+.excel-edit-tools-control { display:flex; align-items:center; gap:10px; padding:7px 10px; border-bottom:1px solid #d8dee8; background:#fff; }
+.excel-edit-tools-control .btn { min-height:30px; padding:4px 10px; font-size:12px; }
 .excel-ribbon { display:flex; align-items:center; flex-wrap:wrap; gap:3px; min-height:42px; padding:6px 8px; border-bottom:1px solid #d8dee8; background:#f7f9fc; }
 .excel-ribbon button { min-width:32px; height:30px; border:1px solid transparent; border-radius:4px; background:transparent; color:#334155; font-size:12px; }
 .excel-ribbon button:hover { border-color:#cbd5e1; background:#fff; }
@@ -1542,7 +1547,7 @@ html[data-theme="dark"] .branding-notice { border-color:#176b48; background:#123
 .virtual-paste-modal button { min-height:34px; border:1px solid #d6dde7; border-radius:6px; background:#fff; color:#334155; }
 .virtual-sheet-status { position:absolute; z-index:9; left:48px; right:0; bottom:0; height:30px; display:flex; align-items:center; gap:18px; padding:0 10px; border-top:1px solid #d8dee8; background:#f8fafc; color:#64748b; font-size:11px; }
 @media print {
-  .excel-ribbon,.excel-find,.excel-status-bar,.excel-sheet-tabs,.school-tabs,.navbar { display:none !important; }
+  .excel-ribbon,.excel-find,.excel-edit-tools-control,.excel-status-bar,.excel-sheet-tabs,.school-tabs,.navbar { display:none !important; }
   .excel-grid-wrap { max-height:none; overflow:visible; }
   .school-excel-table { border:0; box-shadow:none; }
 }

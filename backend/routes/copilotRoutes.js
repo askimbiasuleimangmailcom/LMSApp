@@ -36,6 +36,7 @@ router.post('/', async (req, res, next) => {
       'Return only strict JSON with this shape:',
       '{"message":"brief explanation","actions":[{"type":"setRange","range":"A1:B3","values":[["text"]]},{"type":"addRow"},{"type":"addColumn"},{"type":"clearRange","range":"A1:B3"},{"type":"sort","range":"A1:B10","column":0,"direction":"asc"},{"type":"cleanData","operations":["trim","titleCase","dateFormat","removeDuplicates"],"range":"A1:D25"},{"type":"conditionalFormat","range":"A1:A25","rule":{"type":"greaterThan","value":100,"style":{"backgroundColor":"#dcfce7","bold":true}}},{"type":"chart","chartType":"bar","range":"A1:B25","title":"Chart title"},{"type":"pivot","range":"A1:D25","rows":["A"],"columns":[],"values":[{"column":"D","aggregation":"sum"}],"filters":[]},{"type":"formulaFill","range":"C2:C25","formula":"=SUM(A2:B2)"}]}',
       'Do not return markdown or comments.',
+      'When asked to create a table, return one setRange action containing a header row followed by the requested rows. Start at A1 unless the user specifies another range. Keep the table within 100 rows, 50 columns, and 5,000 cells; do not invent personal or sensitive records.',
     ].join('\n');
     const client = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
     const response = await client.models.generateContent({

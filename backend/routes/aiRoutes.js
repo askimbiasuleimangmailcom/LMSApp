@@ -1,6 +1,7 @@
 const express = require('express');
 const { rateLimit } = require('express-rate-limit');
 const { getProviders, generate } = require('../controllers/aiController');
+const { getUserAIAccess, listManagedUsers, saveUserAIAccess } = require('../controllers/aiAccessController');
 const {
   listConversations,
   updateConversation,
@@ -10,6 +11,7 @@ const {
   getStudentConversationMessages,
 } = require('../controllers/aiConversationController');
 const { protect, authorize, requirePermission } = require('../middleware/authMiddleware');
+const requireAIActionPermission = require('../middleware/aiFeaturePermission');
 
 const router = express.Router();
 const aiRequestLimit = rateLimit({
@@ -21,6 +23,9 @@ const aiRequestLimit = rateLimit({
 });
 
 router.use(protect);
+router.get('/controls/users', authorize('instructor', 'admin'), requirePermission('ai.controls.manage'), listManagedUsers);
+router.get('/controls/users/:userId', authorize('instructor', 'admin'), requirePermission('ai.controls.manage'), getUserAIAccess);
+router.patch('/controls/users/:userId', authorize('instructor', 'admin'), requirePermission('ai.controls.manage'), saveUserAIAccess);
 router.get('/admin/conversations', authorize('admin'), requirePermission('ai.history.read'), listStudentConversations);
 router.get(
   '/admin/conversations/:conversationId/messages',
@@ -35,6 +40,6 @@ router.get('/conversations', requirePermission('ai.conversations.read'), listCon
 router.patch('/conversations/:conversationId', requirePermission('ai.conversations.read'), updateConversation);
 router.get('/conversations/:conversationId/messages', requirePermission('ai.conversations.read'), getConversationMessages);
 router.delete('/conversations/:conversationId', requirePermission('ai.conversations.delete'), deleteConversation);
-router.post('/generate', requirePermission('ai.generate'), aiRequestLimit, generate);
+router.post('/generate', requirePermission('ai.generate'), requireAIActionPermission, aiRequestLimit, generate);
 
 module.exports = router;

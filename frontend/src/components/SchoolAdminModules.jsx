@@ -113,6 +113,7 @@ function ExcelSheet({
   const [freezeColumns, setFreezeColumns] = useState(0)
   const [zoom, setZoom] = useState(100)
   const [showCopilot, setShowCopilot] = useState(false)
+  const [editToolsVisible, setEditToolsVisible] = useState(true)
   const [rowFilter, setRowFilter] = useState(null)
   const [showVersions, setShowVersions] = useState(false)
   const [versions, setVersions] = useState([])
@@ -134,6 +135,10 @@ function ExcelSheet({
   const showWorkbookFormulas = useWorkbookStore((state) => state.showFormulas)
   const undoWorkbook = useWorkbookStore((state) => state.undo)
   const redoWorkbook = useWorkbookStore((state) => state.redo)
+  const copilotDataRef = useRef({ rows, columns })
+  useEffect(() => {
+    copilotDataRef.current = { rows, columns }
+  }, [columns, rows])
 
   const displayValue = useCallback((row, column) =>
     drafts[row._id]?.[column.key] ?? displayValues(row)[column.key] ?? ''
@@ -334,18 +339,23 @@ function ExcelSheet({
       f: typeof normalized === 'string' && normalized.startsWith('=') ? normalized : '',
       s: beforeCell.s,
     }
+    const { rows: currentRows, columns: currentColumns } = copilotDataRef.current
     useWorkbookStore.getState().executeCommand({
       label: `Edit ${cellAddress}`,
-      before: { cells: { [`row:${rows.indexOf(row)}:${columns.indexOf(column)}`]: beforeCell }, styles: {} },
-      after: { cells: { [`row:${rows.indexOf(row)}:${columns.indexOf(column)}`]: afterCell }, styles: {} },
+      before: { cells: { [`row:${currentRows.indexOf(row)}:${currentColumns.indexOf(column)}`]: beforeCell }, styles: {} },
+      after: { cells: { [`row:${currentRows.indexOf(row)}:${currentColumns.indexOf(column)}`]: afterCell }, styles: {} },
     })
-    useWorkbookStore.getState().setCell(table._id, rows.indexOf(row), columns.indexOf(column), afterCell)
-    updateCell(table._id, rows.indexOf(row), columns.indexOf(column), afterCell)
+    useWorkbookStore.getState().setCell(table._id, currentRows.indexOf(row), currentColumns.indexOf(column), afterCell)
+    updateCell(table._id, currentRows.indexOf(row), currentColumns.indexOf(column), afterCell)
     setSaving(true)
     setError('')
     try {
       const values = { ...displayValues(row), [column.key]: normalized }
       const { data } = await api.patch(`/school/custom-tables/${tableId}/rows/${row._id}`, { values })
+      copilotDataRef.current = {
+        ...copilotDataRef.current,
+        rows: copilotDataRef.current.rows.map((item) => item._id === row._id ? data.row : item),
+      }
       setRows((current) => current.map((item) => item._id === row._id ? data.row : item))
       setDrafts((current) => {
         const next = { ...current }
@@ -358,6 +368,58 @@ function ExcelSheet({
       setError(errorMessage(requestError, 'Unable to save cell'))
     } finally {
       setSaving(false)
+    }
+
+  }
+
+  const ensureCopilotRange = async (rowCount, columnCount, values, start) => {
+    const rangeRows = values.length
+    const rangeColumns = Math.max(0, ...values.map((row) => row.length))
+    if (rangeRows > 100 || rangeColumns > 50 || rangeRows * rangeColumns > 5000) {
+      throw new Error('AI table output is limited to 100 rows, 50 columns, and 5,000 cells.')
+    }
+    let nextColumns = [...copilotDataRef.current.columns]
+    if (columnCount > nextColumns.length && columnCount > 50) {
+      throw new Error('AI table output is limited to 100 rows, 50 columns, and 5,000 cells.')
+    }
+    while (nextColumns.length < columnCount) {
+      const label = `Column ${nextColumns.length + 1}`
+      const { data } = await api.post(`/school/custom-tables/${tableId}/columns`, {
+        label,
+        type: 'text',
+        required: false,
+      })
+      nextColumns = [...nextColumns, data.column]
+      setTables((current) => current.map((item) => item._id === tableId ? data.table : item))
+    }
+    let nextRows = [...copilotDataRef.current.rows]
+    if (rowCount > nextRows.length && rowCount > 100) {
+      throw new Error('AI table output is limited to 100 rows, 50 columns, and 5,000 cells.')
+    }
+    while (nextRows.length < rowCount) {
+      const rowIndex = nextRows.length
+      const rowValues = Object.fromEntries(nextColumns.map((column, columnIndex) => {
+        const value = values[rowIndex - start.row]?.[columnIndex - start.column]
+        return [column.key, value === undefined ? typedValue(column, '') : typedValue(column, value)]
+      }))
+      const { data } = await api.post(`/school/custom-tables/${tableId}/rows`, { values: rowValues })
+      nextRows = [...nextRows, data.row]
+    }
+    copilotDataRef.current = { rows: nextRows, columns: nextColumns }
+    setRows(nextRows)
+    return {
+      rows: nextRows.map((row) => ({
+        _id: row._id,
+        values: displayValues(row),
+        metadata: row.metadata || {},
+      })),
+      columns: nextColumns.map((column) => ({
+        _id: column._id,
+        key: column.key,
+        label: column.label,
+        type: column.type,
+        required: Boolean(column.required),
+      })),
     }
   }
 
@@ -548,6 +610,19 @@ function ExcelSheet({
 
   return (
     <div className={`excel-workbook${gridlines ? '' : ' excel-no-gridlines'}${protectedSheet ? ' excel-sheet-protected' : ''}`}>
+      <div className="excel-edit-tools-control">
+        <button
+          className="btn btn-secondary"
+          type="button"
+          aria-expanded={editToolsVisible}
+          onClick={() => setEditToolsVisible((visible) => !visible)}
+        >
+          {editToolsVisible ? 'Hide edit tools' : 'Show edit tools'}
+        </button>
+        {!editToolsVisible && <span className="muted">Double-click a cell to edit it directly.</span>}
+      </div>
+      {editToolsVisible && (
+        <>
       <RibbonToolbar
         activeTab={activeRibbonTab}
         onActiveTabChange={(tab) => setActiveRibbonTab(tab)}
@@ -617,6 +692,8 @@ function ExcelSheet({
           }
         }}
       />
+        </>
+      )}
 
       <VirtualSpreadsheetGrid
         columns={columns.map((column) => ({
@@ -784,10 +861,11 @@ function ExcelSheet({
             start: rangeStart || { row: selected.row, column: selected.column },
             end: rangeEnd || { row: selected.row, column: selected.column },
           },
+          ensureRange: ensureCopilotRange,
           setRows,
           updateCell: async (rowId, columnKey, value) => {
-            const row = rows.find((item) => item._id === rowId)
-            const column = columns.find((item) => item.key === columnKey)
+            const row = copilotDataRef.current.rows.find((item) => item._id === rowId)
+            const column = copilotDataRef.current.columns.find((item) => item.key === columnKey)
             if (!row || !column) return
             await saveCell(row, column, value, true)
           },
@@ -1637,15 +1715,21 @@ function SchoolAuditPanel() {
   const isSuperAdmin = user?.role === 'superadmin'
   const [logs, setLogs] = useState([])
   const [search, setSearch] = useState('')
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
 
   useEffect(() => {
     let active = true
+    const dateParams = {
+      from: from ? new Date(from).toISOString() : undefined,
+      to: to ? new Date(to).toISOString() : undefined,
+    }
     const requests = [
-      api.get('/school/audit-history', { params: { page: 1, limit: 100, search } }),
+      api.get('/school/audit-history', { params: { page: 1, limit: 100, search, ...dateParams } }),
       isSuperAdmin
-        ? api.get('/admin/audit-logs', { params: { page: 1, limit: 100, search } })
+        ? api.get('/admin/audit-logs', { params: { page: 1, limit: 100, search, ...dateParams } })
         : Promise.resolve({ data: { logs: [] } }),
     ]
     Promise.all(requests)
@@ -1656,13 +1740,17 @@ function SchoolAuditPanel() {
       .catch((requestError) => { if (active) setError(errorMessage(requestError, 'Unable to load school audit history')) })
       .finally(() => { if (active) setLoading(false) })
     return () => { active = false }
-  }, [isSuperAdmin, search])
+  }, [from, isSuperAdmin, search, to])
 
   return (
     <section className="card school-panel">
       <div className="school-panel-heading"><div><h2>School audit history</h2><p>Append-only record of school-management changes. Entries cannot be edited or deleted.</p></div></div>
       {error && <p className="alert" role="alert">{error}</p>}
-      <div className="school-admin-toolbar"><input className="input" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search actor, action, or record" aria-label="Search school audit history" /></div>
+      <div className="school-admin-toolbar">
+        <input className="input" type="search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search actor, action, or record" aria-label="Search school audit history" />
+        <label className="field"><span>From</span><input className="input" type="datetime-local" step="1" aria-label="School audit history from date and time" value={from} onChange={(event) => setFrom(event.target.value)} /></label>
+        <label className="field"><span>To</span><input className="input" type="datetime-local" step="1" aria-label="School audit history to date and time" value={to} onChange={(event) => setTo(event.target.value)} /></label>
+      </div>
       {loading ? <div className="empty-state">Loading audit history...</div> : logs.length === 0 ? <div className="empty-state">No audit entries found.</div> : (
         <div className="school-audit-list">{logs.map((log) => <article className="school-audit-row" key={log._id}>
           <div><strong>{log.action.replaceAll('.', ' ')}</strong><span>{log.entityType} · {log.entityName}</span></div>

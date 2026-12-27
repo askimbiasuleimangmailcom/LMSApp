@@ -92,10 +92,10 @@ export function AuthProvider({ children }) {
     }
   }, [completeLogin])
 
-  const loginWithGoogle = useCallback(async (credential, role) => {
+  const loginWithGoogle = useCallback(async (credential) => {
     setLoading(true)
     try {
-      const { data } = await api.post('/auth/google', { credential, role })
+      const { data } = await api.post('/auth/google', { credential })
       if (data.token) completeLogin(data)
       return data
     } finally {

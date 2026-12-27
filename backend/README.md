@@ -178,6 +178,42 @@ accept JPG, PNG, or WEBP uploads up to 5 MB. New cover images and PDF learning
 files are stored in MongoDB so they remain available after Render restarts or
 deploys; Vercel uses the configured backend API to upload and serve them.
 
+## Seed requested learning accounts
+
+The account workspace seed adds sample courses and related learning/school
+records for `rehabsadik31@gmail.com`, `kumeabdu08@gmail.com`, and
+`kumeabdu080@gmail.com`. All three accounts must already exist. The instructor
+and student accounts must already have their requested roles; the third
+account's existing role is preserved and determines which seeded workspace
+records it receives. The script never creates accounts, changes roles, or
+resets passwords.
+
+The seed is idempotent and uses reserved seed keys. Review it against a local or
+staging database before using it with production data. Set
+`SEED_ACCOUNT_WORKSPACE_DATA=true` in the backend environment, verify that
+`MONGO_URI` points to the intended database, then run:
+
+```powershell
+cd C:\LMSApp\backend
+npm run seed:account-workspaces
+```
+
+The sample data includes instructor-owned Mathematics and Solar Energy courses,
+assignments, discussions, schedule events, resources, announcements, grading
+examples, school timetable/attendance/fee/result/report records, and a
+spreadsheet workbook for each account.
+
+## AI live-record context
+
+Super Admins can enable **AI tools → Allow AI to use a bounded, read-only
+snapshot of live LMS records** for an instructor or Sub Admin role, or grant it
+to an individual account in the Permissions panel. It is off by default and
+cannot be enabled by delegated AI-access managers. A permitted user must also
+turn on **Use live LMS records for this request** in AI settings before any
+record snapshot is sent to the selected AI provider. The snapshot is capped,
+role-scoped, contains no account email or phone fields, and cannot perform
+updates; AI responses remain suggestions only.
+
 The four sample course definitions are versioned in `backend/scripts/seed.js`.
 After Render deploys a pushed commit, the production backend automatically runs
 the idempotent seed after connecting to MongoDB; no Render Shell command is
@@ -189,6 +225,31 @@ users or passwords. Once the samples are present and attributed correctly,
 later starts make no course changes. An active Super Admin must exist when the
 backend starts; otherwise it logs the seeding error and continues serving the
 API.
+
+### Demo login accounts
+
+The optional demo-account seed creates one student, instructor, Sub Admin, and
+Super Admin, with role-specific profiles and a school class linking the demo
+student to the demo instructor. Existing accounts are preserved; an email
+already assigned to a different role stops the seed rather than changing it.
+The script does not use built-in passwords and is not run during deployment.
+
+On an intentional demo database only, set `SEED_DEMO_ACCOUNTS=true` and provide
+all four password variables in the private backend environment:
+`DEMO_STUDENT_PASSWORD`, `DEMO_INSTRUCTOR_PASSWORD`,
+`DEMO_SUBADMIN_PASSWORD`, and `DEMO_SUPERADMIN_PASSWORD` (each at least 12
+characters). Optional `DEMO_STUDENT_EMAIL`, `DEMO_INSTRUCTOR_EMAIL`,
+`DEMO_SUBADMIN_EMAIL`, and `DEMO_SUPERADMIN_EMAIL` values override reserved
+`example.test` defaults. Then run:
+
+```powershell
+cd C:\LMSApp\backend
+npm run seed:demo-accounts
+```
+
+The seed is idempotent and only creates the linked school class or student
+record when missing. Staff demo accounts are marked to require two-factor
+setup at their first login.
 
 ### High-school school records and LMS content
 

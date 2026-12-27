@@ -9,6 +9,8 @@
     "test": "node --test",
     "seed": "node scripts/seed.js",
     "seed:school": "node scripts/seedSchoolData.js",
+    "seed:demo-accounts": "node scripts/seedDemoAccounts.js",
+    "seed:account-workspaces": "node scripts/seedAccountWorkspaceData.js",
     "bootstrap:super-admin": "node scripts/bootstrapSuperAdmin.js",
     "recover:super-admin-2fa": "node scripts/resetSuperAdminTwoFactor.js",
     "mpesa:register-c2b": "node scripts/registerMpesaCallbacks.js"

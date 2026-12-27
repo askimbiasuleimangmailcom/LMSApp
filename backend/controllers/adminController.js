@@ -5,6 +5,7 @@ const SchoolClass = require('../models/SchoolClass');
 const AdminAuditLog = require('../models/AdminAuditLog');
 const { getRichTextPlainText, sanitizeRichText } = require('../services/richTextService');
 const { removeCourseLearningData, removeStudentLearningData } = require('../services/learningToolsCleanup');
+const auditDateFilter = require('../utils/auditDateFilter');
 
 const roles = ['student', 'instructor', 'admin', 'superadmin'];
 const isValidId = (id) => /^[0-9a-fA-F]{24}$/.test(id);
@@ -795,7 +796,7 @@ const listAuditLogs = async (req, res, next) => {
   try {
     if (!requireSuperAdmin(req, res)) return;
     const { page, limit, skip } = getPagination(req.query, 50);
-    const filter = {};
+    const filter = auditDateFilter(req.query);
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     if (search) {
       const expression = new RegExp(escapeRegex(search), 'i');

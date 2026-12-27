@@ -93,7 +93,7 @@ function AdminPermissionsPanel() {
     setRoleDraft(Object.fromEntries(
       settings.catalog
         .filter((permission) => permission.roles.includes(role))
-        .map(({ key }) => [key, true])
+        .map(({ key, defaultAllowed }) => [key, defaultAllowed !== false])
     ))
     setNotice('')
   }

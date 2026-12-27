@@ -54,6 +54,24 @@ test('AI actions are restricted to each authenticated role', async () => {
   }
 });
 
+test('live LMS record snapshots require an explicit boolean and an enabled role capability', async () => {
+  const invalid = response();
+  await generate(request('student', {
+    action: 'tutor',
+    provider: 'gemini',
+    includeLiveData: 'yes',
+  }), invalid, (error) => { throw error; });
+  assert.equal(invalid.statusCode, 400);
+
+  const unauthorized = response();
+  await generate(request('student', {
+    action: 'tutor',
+    provider: 'gemini',
+    includeLiveData: true,
+  }), unauthorized, (error) => { throw error; });
+  assert.equal(unauthorized.statusCode, 403);
+});
+
 test('AI attachment input is bounded and validated before provider requests', async (t) => {
   const originalApiKey = process.env.GEMINI_API_KEY;
   delete process.env.GEMINI_API_KEY;

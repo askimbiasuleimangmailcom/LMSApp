@@ -13,6 +13,7 @@ import {
   Pencil,
   Pin,
   Share2,
+  Settings2,
   Square,
   Trash2,
   Upload,
@@ -100,7 +101,11 @@ function AIStudio() {
   const [providers, setProviders] = useState([])
   const [courses, setCourses] = useState([])
   const [provider, setProvider] = useState('gemini')
-  const [action, setAction] = useState(defaultActionByRole[user?.role] || '')
+  const [selectedAction, setAction] = useState(defaultActionByRole[user?.role] || '')
+  const allowedActions = (actionsByRole[user?.role] || []).filter(({ id }) => can(`ai.feature.${id}`))
+  const action = allowedActions.some(({ id }) => id === selectedAction)
+    ? selectedAction
+    : allowedActions[0]?.id || ''
   const [courseId, setCourseId] = useState(searchParams.get('courseId') || '')
   const [lessonId, setLessonId] = useState('')
   const [message, setMessage] = useState('')
@@ -121,6 +126,7 @@ function AIStudio() {
   const [messageHasOlder, setMessageHasOlder] = useState(false)
   const [loadingOlderMessages, setLoadingOlderMessages] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  const [includeLiveData, setIncludeLiveData] = useState(false)
   const [dictating, setDictating] = useState(false)
   const [voiceConversationEnabled, setVoiceConversationEnabled] = useState(false)
   const [voiceListening, setVoiceListening] = useState(false)
@@ -134,6 +140,7 @@ function AIStudio() {
   const [speakingMessageId, setSpeakingMessageId] = useState('')
   const [readingHighlight, setReadingHighlight] = useState(null)
   const [notice, setNotice] = useState('')
+
   const messageEndRef = useRef(null)
   const previousMessageCountRef = useRef(0)
   const speechRecognitionRef = useRef(null)
@@ -964,6 +971,7 @@ function AIStudio() {
         interests: action === 'recommendations' ? spokenInputs.interests ?? interests : undefined,
         topic: action === 'instructor_draft' ? spokenInputs.topic ?? topic : undefined,
         attachments: attachments.map(({ name, text }) => ({ name, text })),
+        includeLiveData,
         ...(conversationId ? { conversationId } : {}),
       }, { timeout: 100000 })
       setConversationId(data.conversation._id)
@@ -1007,6 +1015,7 @@ function AIStudio() {
   const showCourseContext = requiresCourse || (isInstructor && action === 'instructor_draft')
   const requiresMessage = ['tutor', 'admin_assistant', 'platform_assistant', 'timetable_draft'].includes(action)
   const canSubmit = !loadingSetup && !loading && providerAvailable &&
+    allowedActions.some(({ id }) => id === action) &&
     !uploadingAttachments &&
     (!requiresCourse || Boolean(courseId)) &&
     (action !== 'summary' || Boolean(lessonId)) &&
@@ -1209,9 +1218,11 @@ function AIStudio() {
                   <button
                     className={`ai-settings-toggle${settingsOpen ? ' active' : ''}`}
                     type="button"
+                    title={settingsOpen ? 'Close settings' : 'Context and settings'}
+                    aria-label={settingsOpen ? 'Close settings' : 'Context and settings'}
                     aria-expanded={settingsOpen}
                     onClick={() => setSettingsOpen((current) => !current)}
-                  >{settingsOpen ? 'Close settings' : 'Context & settings'}</button>
+                  ><Settings2 size={17} aria-hidden="true" /></button>
                 </div>
               </header>
 
@@ -1298,13 +1309,15 @@ function AIStudio() {
                         : isAdmin
                             ? 'Ask for guidance about authorized administration tasks or draft a school timetable.'
                             : 'Ask for platform guidance, security, billing, integrations, or a school timetable draft.'}</p>
-                    {isStudent ? (
+                    {allowedActions.length === 0 ? (
+                      <p className="ai-settings-note" role="status">AI features are disabled for this account. Contact an administrator for access.</p>
+                    ) : isStudent ? (
                       <div className="ai-suggestions">
                         {[
                           ['tutor', 'Ask a course question'],
                           ['quiz', 'Practice quiz'],
                           ['summary', 'Summarize a lesson'],
-                        ].map(([nextAction, label]) => (
+                        ].filter(([nextAction]) => allowedActions.some(({ id }) => id === nextAction)).map(([nextAction, label]) => (
                           <button
                             className="ai-suggestion"
                             type="button"
@@ -1327,14 +1340,14 @@ function AIStudio() {
                             else setMessage('Help me understand how to ')
                           }}
                         >{isInstructor ? 'Draft a lesson outline' : 'Help me understand a topic'}</button>
-                        {isAdministrator && (
+                        {isAdministrator && allowedActions.some(({ id }) => id === (isAdmin ? 'admin_assistant' : 'platform_assistant')) && (
                           <button
                             className="ai-suggestion"
                             type="button"
                             onClick={() => setMessage('What are the recommended steps for ')}
                           >Recommended next steps</button>
                         )}
-                        {(isInstructor || isAdministrator) && (
+                        {(isInstructor || isAdministrator) && allowedActions.some(({ id }) => id === 'timetable_draft') && (
                           <button
                             className="ai-suggestion"
                             type="button"
@@ -1394,7 +1407,7 @@ function AIStudio() {
                           ))}
                         </select>
                       </div>
-                      {actionsByRole[user?.role]?.length > 1 && (
+                      {allowedActions.length > 1 && (
                         <div className="field">
                           <label htmlFor="ai-action">{isStudent ? 'Learning tool' : 'AI task'}</label>
                           <select
@@ -1406,11 +1419,24 @@ function AIStudio() {
                               setAction(event.target.value)
                             }}
                           >
-                            {actionsByRole[user?.role].map((item) => (
+                            {allowedActions.map((item) => (
                               <option key={item.id} value={item.id}>{item.label}</option>
                             ))}
                           </select>
                         </div>
+                      )}
+                      {can('ai.live_data.read') && (
+                        <label className="permission-item ai-live-data-option">
+                          <input
+                            type="checkbox"
+                            checked={includeLiveData}
+                            onChange={(event) => setIncludeLiveData(event.target.checked)}
+                          />
+                          <span>
+                            Use live LMS records for this request
+                            <small>A bounded, read-only snapshot is sent to the selected AI provider. Leave off unless needed.</small>
+                          </span>
+                        </label>
                       )}
                       {showCourseContext && (
                         <div className="field">
