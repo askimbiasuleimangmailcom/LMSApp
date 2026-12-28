@@ -21,6 +21,7 @@ const courseResourceSchema = new mongoose.Schema(
     file: {
       storageKey: { type: String, default: '' },
       originalName: { type: String, default: '' },
+      folderPath: { type: String, default: '' },
     },
     seedKey: { type: String, trim: true, maxlength: 120, default: undefined, select: false },
   },

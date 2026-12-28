@@ -1,10 +1,11 @@
 const mongoose = require('mongoose');
+const { supportedContentTypes } = require('../utils/learningFileTypes');
 
 const courseAssetSchema = new mongoose.Schema(
   {
     contentType: {
       type: String,
-      enum: ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'],
+      enum: [...supportedContentTypes],
       required: true,
     },
     data: {

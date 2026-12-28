@@ -20,6 +20,14 @@ const canManageWorkspace = (user) => isInstructor(user) || isAdmin(user);
 const getFileName = (originalName) => (
   String(originalName || 'course-file.pdf').replace(/[\\/\r\n]/g, '').slice(0, 200) || 'course-file.pdf'
 );
+const getFolderPath = (value) => {
+  if (typeof value !== 'string' || value.length > 500) return null;
+  const parts = value.replace(/\\/g, '/').split('/').filter(Boolean);
+  if (parts.some((part) => part === '.' || part === '..' || /[\u0000-\u001f]/.test(part))) {
+    return null;
+  }
+  return parts.join('/');
+};
 const validateCoverImage = (value) => {
   if (typeof value !== 'string' || value.trim().length > 2048) return null;
   if (!value.trim()) return '';
@@ -256,7 +264,7 @@ const submitAssignment = async (req, res, next) => {
       return res.status(400).json({ message: 'Submission text must be 20,000 characters or fewer' });
     }
     if (!text && !req.file && !existing?.file?.storageKey) {
-      return res.status(400).json({ message: 'Enter submission text or attach a PDF file' });
+      return res.status(400).json({ message: 'Enter submission text or attach a supported file' });
     }
     if (req.file) storedFile = await storeLearningFile(req.file);
 
@@ -611,32 +619,51 @@ const listResources = async (req, res, next) => {
 };
 
 const createResource = async (req, res, next) => {
-  let storedFile = '';
+  const storedFiles = [];
+  const createdResources = [];
   try {
     if (!canManageWorkspace(req.user)) {
       return res.status(403).json({ message: 'Only instructors and administrators can manage resources' });
     }
     const {
-      courseId, title, description = '', coverImage = '', type, url = '',
+      courseId, title = '', description = '', coverImage = '', type, url = '',
     } = req.body || {};
+    const files = req.files || (req.file ? [req.file] : []);
+    const rawFolderPaths = req.body?.folderPaths;
+    const folderPaths = Array.isArray(rawFolderPaths)
+      ? rawFolderPaths
+      : rawFolderPaths === undefined ? [] : [rawFolderPaths];
     const course = await getCourseAccess(courseId, req.user, res);
     if (!course) return;
-    if (typeof title !== 'string' || !title.trim() || title.trim().length > 150) {
-      return res.status(400).json({ message: 'Resource title is required and must be 150 characters or fewer' });
-    }
     const safeDescription = sanitizeRichText(description);
     if (typeof description !== 'string' || getRichTextPlainText(safeDescription).length > 2000) {
       return res.status(400).json({ message: 'Resource description must be 2,000 characters or fewer' });
     }
     if (!['file', 'link'].includes(type)) {
-      return res.status(400).json({ message: 'Choose a PDF file or an external link' });
+      return res.status(400).json({ message: 'Choose files or an external link' });
+    }
+    if (typeof title !== 'string' || title.trim().length > 150) {
+      return res.status(400).json({ message: 'Resource title must be 150 characters or fewer' });
     }
     const safeCoverImage = validateCoverImage(coverImage);
     if (safeCoverImage === null) {
       return res.status(400).json({ message: 'Enter a valid HTTP or HTTPS cover image URL' });
     }
-    if (type === 'file' && !req.file) {
-      return res.status(400).json({ message: 'Select a PDF file to upload' });
+    if (type === 'file' && !files.length) {
+      return res.status(400).json({ message: 'Select at least one supported file to upload' });
+    }
+    if (type === 'link' && files.length) {
+      return res.status(400).json({ message: 'Remove the files before adding an external link' });
+    }
+    if (folderPaths.length && folderPaths.length !== files.length) {
+      return res.status(400).json({ message: 'Each uploaded file must have a matching folder path' });
+    }
+    const safeFolderPaths = files.map((file, index) => {
+      const folderPath = getFolderPath(folderPaths[index] || '');
+      return folderPath === null ? null : folderPath;
+    });
+    if (safeFolderPaths.includes(null)) {
+      return res.status(400).json({ message: 'The uploaded folder path is invalid' });
     }
     let safeUrl = '';
     if (type === 'link') {
@@ -651,31 +678,56 @@ const createResource = async (req, res, next) => {
         return res.status(400).json({ message: 'Enter a valid HTTP or HTTPS resource link' });
       }
     }
-    if (req.file) storedFile = await storeLearningFile(req.file);
-    const resource = await CourseResource.create({
-      course: course._id,
-      instructor: course.instructor,
-      title: title.trim(),
-      description: safeDescription,
-      coverImage: safeCoverImage,
-      type,
-      url: safeUrl,
-      file: storedFile
-        ? { storageKey: storedFile, originalName: getFileName(req.file.originalname) }
-        : undefined,
-    });
+    if (type === 'file') {
+      for (let index = 0; index < files.length; index += 1) {
+        const file = files[index];
+        const storageKey = await storeLearningFile(file);
+        storedFiles.push(storageKey);
+        const originalName = getFileName(file.originalname);
+        const resource = await CourseResource.create({
+          course: course._id,
+          instructor: course.instructor,
+          title: (files.length === 1 && title.trim() ? title.trim() : originalName).slice(0, 150),
+          description: safeDescription,
+          coverImage: safeCoverImage,
+          type,
+          file: { storageKey, originalName, folderPath: safeFolderPaths[index] },
+        });
+        createdResources.push(resource);
+      }
+    } else {
+      if (!title.trim()) {
+        return res.status(400).json({ message: 'Resource title is required for external links' });
+      }
+      const resource = await CourseResource.create({
+        course: course._id,
+        instructor: course.instructor,
+        title: title.trim(),
+        description: safeDescription,
+        coverImage: safeCoverImage,
+        type,
+        url: safeUrl,
+      });
+      createdResources.push(resource);
+    }
+    const resources = createdResources.map((resource) => ({
+      ...resource.toObject(),
+      downloadUrl: resource.type === 'file' ? `/learning-tools/resources/${resource._id}/download` : '',
+    }));
     return res.status(201).json({
-      resource: {
-        ...resource.toObject(),
-        downloadUrl: storedFile ? `/learning-tools/resources/${resource._id}/download` : '',
-      },
+      resource: resources[0],
+      resources,
     });
   } catch (error) {
-    if (storedFile) {
-      await removeLearningFile(storedFile).catch((cleanupError) => {
-        console.error(`Resource file cleanup failed: ${cleanupError.code || cleanupError.name}`);
-      });
+    if (createdResources.length) {
+      await CourseResource.deleteMany({ _id: { $in: createdResources.map((resource) => resource._id) } })
+        .catch((cleanupError) => {
+          console.error(`Resource record cleanup failed: ${cleanupError.code || cleanupError.name}`);
+        });
     }
+    await Promise.all(storedFiles.map((storageKey) => removeLearningFile(storageKey).catch((cleanupError) => {
+      console.error(`Resource file cleanup failed: ${cleanupError.code || cleanupError.name}`);
+    })));
     next(error);
   }
 };
@@ -721,13 +773,13 @@ const updateResource = async (req, res, next) => {
       resource.coverImage = safeCoverImage;
     }
     if (!['file', 'link'].includes(type)) {
-      return res.status(400).json({ message: 'Choose a PDF file or an external link' });
+      return res.status(400).json({ message: 'Choose files or an external link' });
     }
     const previousFile = resource.file?.storageKey;
     if (type === 'file') {
       if (req.file) storedFile = await storeLearningFile(req.file);
       if (type !== resource.type && !storedFile) {
-        return res.status(400).json({ message: 'Select a PDF file to replace this resource link' });
+        return res.status(400).json({ message: 'Select a file to replace this resource link' });
       }
       resource.type = 'file';
       resource.url = '';
@@ -735,6 +787,7 @@ const updateResource = async (req, res, next) => {
         resource.file = {
           storageKey: storedFile,
           originalName: getFileName(req.file.originalname),
+          folderPath: resource.file?.folderPath || '',
         };
       }
     } else {
@@ -818,7 +871,7 @@ const downloadResource = async (req, res, next) => {
     res.set('Cache-Control', 'private, no-store');
     if (file.data) {
       return res
-        .type('application/pdf')
+        .type(file.contentType || 'application/octet-stream')
         .attachment(resource.file.originalName)
         .send(file.data);
     }
@@ -856,7 +909,7 @@ const downloadSubmission = async (req, res, next) => {
     res.set('Cache-Control', 'private, no-store');
     if (file.data) {
       return res
-        .type('application/pdf')
+        .type(file.contentType || 'application/octet-stream')
         .attachment(submission.file.originalName)
         .send(file.data);
     }

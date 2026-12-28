@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const Assignment = require('../models/Assignment');
 const AssignmentSubmission = require('../models/AssignmentSubmission');
 const Course = require('../models/Course');
+const CourseAsset = require('../models/CourseAsset');
 const CourseResource = require('../models/CourseResource');
 const DiscussionPost = require('../models/DiscussionPost');
 const Enrollment = require('../models/Enrollment');
@@ -168,6 +169,68 @@ test('resource descriptions store safe rich text', async (t) => {
   assert.match(createdResource.description, /<strong>guide<\/strong>/);
   assert.doesNotMatch(createdResource.description, /<script|bad\(\)/i);
   assert.equal(createdResource.coverImage, 'https://example.test/guide-cover.jpg');
+});
+
+test('course resources accept folder uploads and retain per-file folder paths', async (t) => {
+  const originals = {
+    courseFindById: Course.findById,
+    assetCreate: CourseAsset.create,
+    resourceCreate: CourseResource.create,
+  };
+  const course = {
+    _id: '0123456789abcdef01234567',
+    instructor: { toString: () => 'instructor-id' },
+  };
+  const created = [];
+  let nextAssetId = 0;
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pWQAAAAASUVORK5CYII=',
+    'base64'
+  );
+  Course.findById = () => ({ select: async () => course });
+  CourseAsset.create = async ({ contentType }) => {
+    assert.equal(contentType, 'image/png');
+    nextAssetId += 1;
+    return { _id: `1123456789abcdef0123456${nextAssetId}` };
+  };
+  CourseResource.create = async (input) => {
+    const resource = {
+      ...input,
+      _id: `${created.length + 2}123456789abcdef01234567`,
+      toObject() { return { ...this }; },
+    };
+    created.push(resource);
+    return resource;
+  };
+  t.after(() => {
+    Course.findById = originals.courseFindById;
+    CourseAsset.create = originals.assetCreate;
+    CourseResource.create = originals.resourceCreate;
+  });
+
+  const res = response();
+  await createResource({
+    user: { _id: 'instructor-id', role: 'instructor' },
+    body: {
+      courseId: course._id,
+      title: '',
+      type: 'file',
+      folderPaths: ['Unit 1', 'Unit 2/Lessons'],
+    },
+    files: [
+      { buffer: png, originalname: 'diagram.png', mimetype: 'image/png' },
+      { buffer: png, originalname: 'slides.png', mimetype: 'image/png' },
+    ],
+  }, res, (error) => { throw error; });
+
+  assert.equal(res.statusCode, 201);
+  assert.equal(res.body.resources.length, 2);
+  assert.deepEqual(res.body.resources.map((resource) => resource.file.folderPath), [
+    'Unit 1',
+    'Unit 2/Lessons',
+  ]);
+  assert.equal(res.body.resources[0].title, 'diagram.png');
+  assert.match(res.body.resources[0].downloadUrl, /\/download$/);
 });
 
 test('students without active enrollment cannot view course assignments', async (t) => {

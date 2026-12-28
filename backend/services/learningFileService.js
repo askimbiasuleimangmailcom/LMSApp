@@ -1,6 +1,7 @@
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const CourseAsset = require('../models/CourseAsset');
+const { getLearningFileContentType } = require('../utils/learningFileTypes');
 
 const fileDirectory = path.resolve(__dirname, '..', 'private-learning-files');
 const fileKeyPattern = /^[a-f0-9-]{36}\.pdf$/i;
@@ -14,16 +15,17 @@ const validationError = (message) => {
 
 const storeLearningFile = async (file) => {
   if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.length > 10 * 1024 * 1024) {
-    throw validationError('PDF files must be 10 MB or smaller');
+    throw validationError('Files must be 10 MB or smaller');
   }
   const { fileTypeFromBuffer } = await import('file-type');
   const detected = await fileTypeFromBuffer(file.buffer);
-  if (detected?.mime !== 'application/pdf') {
-    throw validationError('The uploaded file must be a valid PDF');
+  const contentType = getLearningFileContentType(file, detected);
+  if (!contentType) {
+    throw validationError('The uploaded file must be a supported document, image, or video');
   }
 
   const asset = await CourseAsset.create({
-    contentType: 'application/pdf',
+    contentType,
     data: file.buffer,
   });
   return `asset:${asset._id}`;
@@ -40,12 +42,12 @@ const getLearningFile = async (storageKey) => {
   const assetMatch = typeof storageKey === 'string' && storageKey.match(assetKeyPattern);
   if (assetMatch) {
     const asset = await CourseAsset.findById(assetMatch[1]).select('contentType data');
-    if (!asset || asset.contentType !== 'application/pdf') {
+    if (!asset || !asset.contentType) {
       const error = new Error('Learning file is no longer available');
       error.statusCode = 404;
       throw error;
     }
-    return { data: asset.data };
+    return { contentType: asset.contentType, data: asset.data };
   }
 
   return { path: getLearningFilePath(storageKey) };

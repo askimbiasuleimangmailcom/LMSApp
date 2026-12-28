@@ -232,9 +232,31 @@ function LMSWorkspace() {
     const values = new FormData(form)
     values.set('courseId', courseId)
     values.set('type', resourceType)
+    if (resourceType === 'file') {
+      const files = [...form.querySelectorAll('input[name="files"]')]
+        .flatMap((input) => [...input.files])
+      setError('')
+      setNotice('')
+      if (files.length > 20) {
+        setError('Choose up to 20 files at a time.')
+        return
+      }
+      if (files.some((file) => file.size > 10 * 1024 * 1024)) {
+        setError('Each file must be 10 MB or smaller.')
+        return
+      }
+      values.delete('files')
+      files.forEach((file) => {
+        values.append('files', file)
+        const relativePath = file.webkitRelativePath || ''
+        const folders = relativePath.split('/').slice(0, -1)
+        if (folders.length) folders.shift()
+        values.append('folderPaths', folders.join('/'))
+      })
+    }
     runAction(
       () => api.post('/learning-tools/resources', values),
-      'Resource added.',
+      'Course resource upload completed.',
     ).then((succeeded) => {
       if (!succeeded) return
       form.reset()
@@ -407,7 +429,7 @@ function LMSWorkspace() {
                           {isStudent && can('learning.assignments.submit') && (
                             <form className="lms-form" onSubmit={(event) => submitAssignment(event, assignment._id)}>
                               <label className="field"><span>Your response</span><textarea className="textarea" name="text" maxLength="20000" defaultValue={assignment.submission?.text || ''} disabled={Boolean(assignment.submission?.gradedAt) || new Date() >= new Date(assignment.dueAt)} /></label>
-                              <label className="field"><span>Attach PDF (optional, up to 10 MB)</span><input className="input" name="file" type="file" accept="application/pdf,.pdf" disabled={Boolean(assignment.submission?.gradedAt) || new Date() >= new Date(assignment.dueAt)} /></label>
+                              <label className="field"><span>Attach a document, image, or video (optional, up to 10 MB)</span><input className="input" name="file" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.odt,.odp,.ods,.rtf,.txt,.csv,.jpg,.jpeg,.png,.gif,.webp,.avif,.bmp,.mp4,.m4v,.mov,.webm,.mpeg,.mpg,.3gp" disabled={Boolean(assignment.submission?.gradedAt) || new Date() >= new Date(assignment.dueAt)} /></label>
                               {can('learning.submissions.download') && assignment.submission?.file?.storageKey && (
                                 <button
                                   className="text-button"
@@ -576,14 +598,17 @@ function LMSWorkspace() {
                     {canManage && can('learning.resources.create') && (
                       <form className="lms-form" onSubmit={createResource}>
                         <h2>Add course resource</h2>
-                        <label className="field"><span>Title</span><input className="input" name="title" maxLength="150" required /></label>
+                        <label className="field"><span>Title <span className="optional-label">{resourceType === 'file' ? 'Optional for file uploads' : 'Required for links'}</span></span><input className="input" name="title" maxLength="150" required={resourceType === 'link'} /></label>
                         <RichTextEditor name="description" label="Description" maxLength={2000} />
                         <label className="field"><span>Book/resource cover photo URL <span className="optional-label">Optional</span></span><input className="input" name="coverImage" type="url" maxLength="2048" value={resourceCoverImages.new || ''} onChange={(event) => setResourceCoverImages((current) => ({ ...current, new: event.target.value }))} /></label>
                         {can('courses.thumbnail.upload') && <label className="field"><span>Or upload a JPG, PNG, or WEBP cover (5 MB max)</span><input className="input thumbnail-file-input" type="file" accept="image/jpeg,image/png,image/webp" disabled={uploadingResourceCover === 'new'} onChange={(event) => uploadResourceCover(event, 'new')} /></label>}
                         {resourceCoverImages.new && <img className="resource-cover-image" src={resourceCoverImages.new} alt="Book/resource cover preview" />}
-                        <label className="field"><span>Resource type</span><select className="select" value={resourceType} onChange={(event) => setResourceType(event.target.value)}><option value="file">PDF file</option><option value="link">External link</option></select></label>
+                        <label className="field"><span>Resource type</span><select className="select" value={resourceType} onChange={(event) => setResourceType(event.target.value)}><option value="file">Documents, images, or videos</option><option value="link">External link</option></select></label>
                         {resourceType === 'file'
-                          ? <label className="field"><span>PDF file (up to 10 MB)</span><input className="input" name="file" type="file" accept="application/pdf,.pdf" required /></label>
+                          ? <>
+                            <label className="field"><span>Select documents, images, or videos (up to 20 files, 10 MB each)</span><input className="input" name="files" type="file" multiple accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.odt,.odp,.ods,.rtf,.txt,.csv,.jpg,.jpeg,.png,.gif,.webp,.avif,.bmp,.mp4,.m4v,.mov,.webm,.mpeg,.mpg,.3gp" /></label>
+                            <label className="field"><span>Or select a course materials folder</span><input className="input" name="files" type="file" multiple directory="" webkitdirectory="" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.odt,.odp,.ods,.rtf,.txt,.csv,.jpg,.jpeg,.png,.gif,.webp,.avif,.bmp,.mp4,.m4v,.mov,.webm,.mpeg,.mpg,.3gp" /></label>
+                          </>
                           : <label className="field"><span>URL</span><input className="input" name="url" type="url" maxLength="2048" required /></label>}
                         <button className="btn btn-primary" type="submit">Add resource</button>
                       </form>
@@ -592,10 +617,11 @@ function LMSWorkspace() {
                       {items.map((resource) => (
                         <article className="card lms-item" key={resource._id}>
                           <h2>{resource.title}</h2>
+                          {resource.file?.folderPath && <p className="muted">{resource.file.folderPath}</p>}
                           {resource.coverImage && <img className="resource-cover-image" src={resource.coverImage} alt={`Cover for ${resource.title}`} />}
                           {resource.description && <RichTextContent content={resource.description} />}
                           {resource.type === 'file'
-                            ? can('learning.resources.download') && <button className="text-button" type="button" onClick={() => downloadFile(resource.downloadUrl, resource.file?.originalName)}>Download {resource.file?.originalName || 'PDF file'}</button>
+                            ? can('learning.resources.download') && <button className="text-button" type="button" onClick={() => downloadFile(resource.downloadUrl, resource.file?.originalName)}>Download {resource.file?.originalName || 'course file'}</button>
                             : <a href={resource.url} target="_blank" rel="noreferrer">Open resource link</a>}
                           {canManage && (can('learning.resources.update') || can('learning.resources.delete')) && (
                             <>
@@ -623,9 +649,9 @@ function LMSWorkspace() {
                                   <label className="field"><span>Book/resource cover photo URL <span className="optional-label">Optional</span></span><input className="input" name="coverImage" type="url" maxLength="2048" value={resourceCoverImages[resource._id] ?? resource.coverImage ?? ''} onChange={(event) => setResourceCoverImages((current) => ({ ...current, [resource._id]: event.target.value }))} /></label>
                                   {can('courses.thumbnail.upload') && <label className="field"><span>Or upload a replacement cover (5 MB max)</span><input className="input thumbnail-file-input" type="file" accept="image/jpeg,image/png,image/webp" disabled={uploadingResourceCover === resource._id} onChange={(event) => uploadResourceCover(event, resource._id)} /></label>}
                                   {(resourceCoverImages[resource._id] ?? resource.coverImage) && <img className="resource-cover-image" src={resourceCoverImages[resource._id] ?? resource.coverImage} alt={`Cover preview for ${resource.title}`} />}
-                                  <label className="field"><span>Resource type</span><select className="select" value={editingResourceType} onChange={(event) => setEditingResourceType(event.target.value)}><option value="file">PDF file</option><option value="link">External link</option></select></label>
+                                  <label className="field"><span>Resource type</span><select className="select" value={editingResourceType} onChange={(event) => setEditingResourceType(event.target.value)}><option value="file">Document, image, or video</option><option value="link">External link</option></select></label>
                                   {editingResourceType === 'file'
-                                    ? <label className="field"><span>{resource.type === 'file' ? 'Replace PDF (optional, up to 10 MB)' : 'PDF file (up to 10 MB)'}</span><input className="input" name="file" type="file" accept="application/pdf,.pdf" required={resource.type !== 'file'} /></label>
+                                    ? <label className="field"><span>{resource.type === 'file' ? 'Replace file (optional, up to 10 MB)' : 'Select a document, image, or video (up to 10 MB)'}</span><input className="input" name="file" type="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.odt,.odp,.ods,.rtf,.txt,.csv,.jpg,.jpeg,.png,.gif,.webp,.avif,.bmp,.mp4,.m4v,.mov,.webm,.mpeg,.mpg,.3gp" required={resource.type !== 'file'} /></label>
                                     : <label className="field"><span>URL</span><input className="input" name="url" type="url" maxLength="2048" defaultValue={resource.url} required /></label>}
                                   <button className="btn btn-primary" type="submit">Save resource</button>
                                 </form>

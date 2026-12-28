@@ -24,6 +24,7 @@ const {
 } = require('../controllers/learningToolsController');
 const { protect, authorize, requirePermission } = require('../middleware/authMiddleware');
 const learningFileUpload = require('../middleware/learningFileUpload');
+const learningResourceUpload = require('../middleware/learningResourceUpload');
 
 const router = express.Router();
 router.use(protect, authorize('student', 'instructor', 'admin'));
@@ -54,7 +55,7 @@ router.patch('/schedule/:eventId', requirePermission('learning.schedule.update')
 router.delete('/schedule/:eventId', requirePermission('learning.schedule.delete'), deleteScheduleEvent);
 
 router.get('/resources', requirePermission('learning.resources.read'), listResources);
-router.post('/resources', workspaceManagerOnly, requirePermission('learning.resources.create'), learningFileUpload, createResource);
+router.post('/resources', workspaceManagerOnly, requirePermission('learning.resources.create'), learningResourceUpload, createResource);
 router.get('/resources/:resourceId/download', requirePermission('learning.resources.download'), downloadResource);
 router.patch('/resources/:resourceId', workspaceManagerOnly, requirePermission('learning.resources.update'), learningFileUpload, updateResource);
 router.delete('/resources/:resourceId', requirePermission('learning.resources.delete'), deleteResource);

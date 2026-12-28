@@ -41,6 +41,29 @@ test('learning PDFs are saved as durable database assets and can be retrieved an
 test('learning files reject content that is not actually a PDF', async () => {
   await assert.rejects(
     storeLearningFile({ buffer: Buffer.from('not a PDF') }),
-    /valid PDF/,
+    /supported document, image, or video/,
   );
+});
+
+test('learning files retain the detected content type for downloads', async (t) => {
+  const originalCreate = CourseAsset.create;
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/pWQAAAAASUVORK5CYII=',
+    'base64'
+  );
+  let created;
+  CourseAsset.create = async (input) => {
+    created = input;
+    return { _id: '1123456789abcdef01234567' };
+  };
+  t.after(() => { CourseAsset.create = originalCreate; });
+
+  const storageKey = await storeLearningFile({
+    buffer: png,
+    originalname: 'diagram.png',
+    mimetype: 'image/png',
+  });
+  assert.equal(storageKey, 'asset:1123456789abcdef01234567');
+  assert.equal(created.contentType, 'image/png');
+  assert.deepEqual(created.data, png);
 });
