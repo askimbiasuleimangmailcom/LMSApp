@@ -14,11 +14,17 @@ const validationError = (message) => {
 };
 
 const storeLearningFile = async (file) => {
-  if (!file || !Buffer.isBuffer(file.buffer) || file.buffer.length > 10 * 1024 * 1024) {
+  if (!file || file.size > 10 * 1024 * 1024) {
+    throw validationError('Files must be 10 MB or smaller');
+  }
+  const data = Buffer.isBuffer(file.buffer)
+    ? file.buffer
+    : file.path ? await fs.readFile(file.path) : null;
+  if (!Buffer.isBuffer(data) || data.length > 10 * 1024 * 1024) {
     throw validationError('Files must be 10 MB or smaller');
   }
   const { fileTypeFromBuffer } = await import('file-type');
-  const detected = await fileTypeFromBuffer(file.buffer);
+  const detected = await fileTypeFromBuffer(data);
   const contentType = getLearningFileContentType(file, detected);
   if (!contentType) {
     throw validationError('The uploaded file must be a supported document, image, or video');
@@ -26,7 +32,7 @@ const storeLearningFile = async (file) => {
 
   const asset = await CourseAsset.create({
     contentType,
-    data: file.buffer,
+    data,
   });
   return `asset:${asset._id}`;
 };

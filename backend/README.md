@@ -316,8 +316,8 @@ only their own password after confirming the current password.
 
 Assignment submissions and course resources support common PDF, Office/OpenDocument,
 text, image, and video formats up to 10 MB per file. Course resources can be
-uploaded as multiple files or from a selected folder (up to 20 files per upload);
-folder paths are retained with each resource for organization.
+uploaded as multiple files or from a selected folder; folder paths are retained
+with each resource for organization.
 New files are stored as private MongoDB assets and downloaded only through
 authenticated, course-access-checked API routes. Existing files in
 `backend/private-learning-files` remain readable for local compatibility; back

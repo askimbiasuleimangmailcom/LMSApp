@@ -237,10 +237,6 @@ function LMSWorkspace() {
         .flatMap((input) => [...input.files])
       setError('')
       setNotice('')
-      if (files.length > 20) {
-        setError('Choose up to 20 files at a time.')
-        return
-      }
       if (files.some((file) => file.size > 10 * 1024 * 1024)) {
         setError('Each file must be 10 MB or smaller.')
         return
@@ -606,7 +602,7 @@ function LMSWorkspace() {
                         <label className="field"><span>Resource type</span><select className="select" value={resourceType} onChange={(event) => setResourceType(event.target.value)}><option value="file">Documents, images, or videos</option><option value="link">External link</option></select></label>
                         {resourceType === 'file'
                           ? <>
-                            <label className="field"><span>Select documents, images, or videos (up to 20 files, 10 MB each)</span><input className="input" name="files" type="file" multiple accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.odt,.odp,.ods,.rtf,.txt,.csv,.jpg,.jpeg,.png,.gif,.webp,.avif,.bmp,.mp4,.m4v,.mov,.webm,.mpeg,.mpg,.3gp" /></label>
+                            <label className="field"><span>Select documents, images, or videos (10 MB max per file)</span><input className="input" name="files" type="file" multiple accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.odt,.odp,.ods,.rtf,.txt,.csv,.jpg,.jpeg,.png,.gif,.webp,.avif,.bmp,.mp4,.m4v,.mov,.webm,.mpeg,.mpg,.3gp" /></label>
                             <label className="field"><span>Or select a course materials folder</span><input className="input" name="files" type="file" multiple directory="" webkitdirectory="" accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.odt,.odp,.ods,.rtf,.txt,.csv,.jpg,.jpeg,.png,.gif,.webp,.avif,.bmp,.mp4,.m4v,.mov,.webm,.mpeg,.mpg,.3gp" /></label>
                           </>
                           : <label className="field"><span>URL</span><input className="input" name="url" type="url" maxLength="2048" required /></label>}

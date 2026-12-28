@@ -1,5 +1,8 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
 const CourseAsset = require('../models/CourseAsset');
 const {
   getLearningFile,
@@ -43,6 +46,56 @@ test('learning files reject content that is not actually a PDF', async () => {
     storeLearningFile({ buffer: Buffer.from('not a PDF') }),
     /supported document, image, or video/,
   );
+});
+
+test('learning files accept a file exactly at the 10 MB limit', async (t) => {
+  const originalCreate = CourseAsset.create;
+  const data = Buffer.alloc(10 * 1024 * 1024, 0x20);
+  const pdf = Buffer.from('%PDF-1.7\n%%EOF');
+  pdf.copy(data);
+  CourseAsset.create = async ({ data: storedData }) => {
+    assert.equal(storedData.length, 10 * 1024 * 1024);
+    return { _id: '2123456789abcdef01234567' };
+  };
+  t.after(() => { CourseAsset.create = originalCreate; });
+
+  const storageKey = await storeLearningFile({
+    buffer: data,
+    originalname: 'large.pdf',
+    mimetype: 'application/pdf',
+  });
+  assert.equal(storageKey, 'asset:2123456789abcdef01234567');
+});
+
+test('learning files reject sizes above the 10 MB limit', async () => {
+  await assert.rejects(
+    storeLearningFile({ buffer: Buffer.alloc(10 * 1024 * 1024 + 1) }),
+    /10 MB or smaller/,
+  );
+});
+
+test('learning files can be stored from temporary disk uploads', async (t) => {
+  const originalCreate = CourseAsset.create;
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'learning-file-test-'));
+  const filePath = path.join(directory, 'upload');
+  const data = Buffer.from('%PDF-1.7\n1 0 obj\n<<>>\nendobj\n%%EOF');
+  await fs.writeFile(filePath, data);
+  CourseAsset.create = async ({ data: storedData }) => {
+    assert.deepEqual(storedData, data);
+    return { _id: '3123456789abcdef01234567' };
+  };
+  t.after(async () => {
+    CourseAsset.create = originalCreate;
+    await fs.rm(directory, { recursive: true, force: true });
+  });
+
+  const storageKey = await storeLearningFile({
+    path: filePath,
+    size: data.length,
+    originalname: 'upload.pdf',
+    mimetype: 'application/pdf',
+  });
+  assert.equal(storageKey, 'asset:3123456789abcdef01234567');
 });
 
 test('learning files retain the detected content type for downloads', async (t) => {
