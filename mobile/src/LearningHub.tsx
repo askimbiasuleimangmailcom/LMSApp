@@ -165,6 +165,18 @@ type CoursePayment = {
   };
 };
 
+type SchoolSummary = {
+  students?: number;
+  teachers?: number;
+  classes?: number;
+  presentToday?: number;
+  absentToday?: number;
+  collectedKes?: number;
+  feesRequiredKes?: number;
+  outstandingKes?: number;
+  attendanceMarkedToday?: number;
+};
+
 type Screen =
   | 'home'
   | 'admin'
@@ -292,11 +304,20 @@ export default function LearningHub({
   const [aiMessage, setAiMessage] = useState('');
   const [aiResponse, setAiResponse] = useState('');
   const [generatingAi, setGeneratingAi] = useState(false);
-  const [schoolOverview, setSchoolOverview] = useState<Record<string, unknown> | null>(null);
+  const [schoolOverview, setSchoolOverview] = useState<{
+    summary?: SchoolSummary;
+    students?: Array<{ _id: string; firstName?: string; lastName?: string; admissionNumber?: string }>;
+    classes?: Array<{ _id: string; name?: string }>;
+  } | null>(null);
   const [schoolLoading, setSchoolLoading] = useState(false);
   const [workbooks, setWorkbooks] = useState<Array<{ _id: string; title: string }>>([]);
   const [workbookTitle, setWorkbookTitle] = useState('');
   const [workbooksLoading, setWorkbooksLoading] = useState(false);
+  const [selectedWorkbook, setSelectedWorkbook] = useState<{
+    _id: string;
+    title: string;
+    sheets?: Array<{ sheetId: string; name: string }>;
+  } | null>(null);
   const [brandingPrimary, setBrandingPrimary] = useState('#3157d5');
   const [activeCourse, setActiveCourse] = useState<Course | null>(null);
   const [courseHasAccess, setCourseHasAccess] = useState(false);
@@ -1035,7 +1056,11 @@ export default function LearningHub({
     setSchoolLoading(true);
     setError('');
     try {
-      const response = await apiRequest<Record<string, unknown>>('/school/overview', { token });
+      const response = await apiRequest<{
+        summary?: SchoolSummary;
+        students?: Array<{ _id: string; firstName?: string; lastName?: string; admissionNumber?: string }>;
+        classes?: Array<{ _id: string; name?: string }>;
+      }>('/school/overview', { token });
       setSchoolOverview(response);
     } catch (requestError) {
       setError(requestError instanceof Error
@@ -1077,6 +1102,23 @@ export default function LearningHub({
       setError(requestError instanceof Error
         ? requestError.message
         : 'Unable to create workbook.');
+    } finally {
+      setWorkbooksLoading(false);
+    }
+  };
+
+  const openWorkbook = async (workbookId: string) => {
+    setWorkbooksLoading(true);
+    setError('');
+    try {
+      const response = await apiRequest<{
+        workbook: { _id: string; title: string; sheets?: Array<{ sheetId: string; name: string }> };
+      }>(`/workbooks/${workbookId}`, { token });
+      setSelectedWorkbook(response.workbook);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to load workbook.');
     } finally {
       setWorkbooksLoading(false);
     }
@@ -1898,16 +1940,40 @@ export default function LearningHub({
             <Text style={styles.heading}>School overview</Text>
             {schoolLoading ? <ActivityIndicator color={brand} /> : null}
             {schoolOverview ? (
-              <View style={styles.card}>
-                {Object.entries(schoolOverview).map(([key, value]) => (
-                  <View key={key}>
-                    <Text style={styles.cardTitle}>{key}</Text>
-                    <Text style={styles.bodyText}>
-                      {typeof value === 'object' ? JSON.stringify(value) : String(value ?? '—')}
-                    </Text>
+              <>
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>Summary</Text>
+                  <Text style={styles.bodyText}>
+                    {(schoolOverview.summary?.students ?? 0)} students · {(schoolOverview.summary?.classes ?? 0)} classes
+                  </Text>
+                  <Text style={styles.muted}>
+                    {(schoolOverview.summary?.presentToday ?? 0)} present · {(schoolOverview.summary?.absentToday ?? 0)} absent today
+                  </Text>
+                  <Text style={styles.muted}>
+                    Collected KES {(schoolOverview.summary?.collectedKes ?? 0).toLocaleString()} ·
+                    {' '}Outstanding KES {(schoolOverview.summary?.outstandingKes ?? 0).toLocaleString()}
+                  </Text>
+                </View>
+                {schoolOverview.classes?.length ? (
+                  <View style={styles.card}>
+                    <Text style={styles.cardTitle}>Classes</Text>
+                    {schoolOverview.classes.slice(0, 10).map((schoolClass) => (
+                      <Text key={schoolClass._id} style={styles.bodyText}>{schoolClass.name || 'Unassigned'}</Text>
+                    ))}
                   </View>
-                ))}
-              </View>
+                ) : null}
+                {schoolOverview.students?.length ? (
+                  <View style={styles.card}>
+                    <Text style={styles.cardTitle}>Recent students</Text>
+                    {schoolOverview.students.slice(0, 10).map((student) => (
+                      <Text key={student._id} style={styles.bodyText}>
+                        {[student.firstName, student.lastName].filter(Boolean).join(' ') || 'Unknown student'}
+                        {student.admissionNumber ? ` · ${student.admissionNumber}` : ''}
+                      </Text>
+                    ))}
+                  </View>
+                ) : null}
+              </>
             ) : null}
             {!schoolLoading && !schoolOverview && !error ? (
               <Text style={styles.emptyText}>School data is unavailable.</Text>
@@ -1932,10 +1998,27 @@ export default function LearningHub({
               disabled={workbooksLoading}
             />
             {workbooksLoading ? <ActivityIndicator color={brand} /> : null}
-            {workbooks.map((workbook) => (
-              <View key={workbook._id} style={styles.card}>
-                <Text style={styles.cardTitle}>{workbook.title}</Text>
+            {selectedWorkbook ? (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>{selectedWorkbook.title}</Text>
+                {(selectedWorkbook.sheets || []).map((sheet) => (
+                  <Text key={sheet.sheetId} style={styles.bodyText}>{sheet.name}</Text>
+                ))}
+                <ActionButton
+                  title="Back to workbook list"
+                  onPress={() => setSelectedWorkbook(null)}
+                  secondary
+                />
               </View>
+            ) : workbooks.map((workbook) => (
+              <Pressable
+                key={workbook._id}
+                onPress={() => { void openWorkbook(workbook._id); }}
+                style={styles.card}
+              >
+                <Text style={styles.cardTitle}>{workbook.title}</Text>
+                <Text style={styles.linkText}>Open</Text>
+              </Pressable>
             ))}
             {!workbooksLoading && !workbooks.length && !error ? (
               <Text style={styles.emptyText}>No workbooks are available.</Text>
