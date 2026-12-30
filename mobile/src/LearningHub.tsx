@@ -2641,6 +2641,14 @@ export default function LearningHub({
         },
       });
       setNotice('Submission graded.');
+      setAssignmentSubmissions((submissions) => submissions.map((submission) => submission._id === submissionId
+        ? {
+          ...submission,
+          points: Number(gradePoints),
+          feedback: gradeFeedback,
+          gradedAt: new Date().toISOString(),
+        }
+        : submission));
       setGradingSubmissionId('');
       setGradePoints('');
       setGradeFeedback('');
