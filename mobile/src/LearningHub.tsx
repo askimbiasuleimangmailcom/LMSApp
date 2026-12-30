@@ -360,6 +360,7 @@ export default function LearningHub({
   const [announcementSaving, setAnnouncementSaving] = useState(false);
   const [twoFactorMethods, setTwoFactorMethods] = useState<string[]>([]);
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
+  const [twoFactorSetupRequired, setTwoFactorSetupRequired] = useState(false);
   const [loadingTwoFactor, setLoadingTwoFactor] = useState(false);
   const [brandingPrimary, setBrandingPrimary] = useState('#3157d5');
   const [activeCourse, setActiveCourse] = useState<Course | null>(null);
@@ -864,9 +865,11 @@ export default function LearningHub({
       const response = await apiRequest<{
         methods: string[];
         required: boolean;
+        setupRequired?: boolean;
       }>('/auth/2fa/status', { token });
       setTwoFactorMethods(response.methods);
       setTwoFactorRequired(response.required);
+      setTwoFactorSetupRequired(Boolean(response.setupRequired));
     } catch (requestError) {
       setError(requestError instanceof Error
         ? requestError.message
@@ -2047,6 +2050,9 @@ export default function LearningHub({
                   <Text style={styles.muted}>
                     {twoFactorRequired ? 'Required for this account role.' : 'Optional for this account role.'}
                   </Text>
+                  {twoFactorSetupRequired ? (
+                    <Text style={styles.notice}>Authenticator setup is required before this account can finish security setup.</Text>
+                  ) : null}
                   <Text style={styles.muted}>
                     Add or remove 2FA methods through account security in the web app. Sign-in verification is available here.
                   </Text>
