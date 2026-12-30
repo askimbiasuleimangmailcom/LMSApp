@@ -362,6 +362,16 @@ export default function LearningHub({
   const [attendanceStatus, setAttendanceStatus] = useState('Present');
   const [attendanceStudentId, setAttendanceStudentId] = useState('');
   const [attendanceClassId, setAttendanceClassId] = useState('');
+  const [feeStudentId, setFeeStudentId] = useState('');
+  const [feeAmount, setFeeAmount] = useState('');
+  const [feeTerm, setFeeTerm] = useState('');
+  const [feeReference, setFeeReference] = useState('');
+  const [resultStudentId, setResultStudentId] = useState('');
+  const [resultClassId, setResultClassId] = useState('');
+  const [resultExam, setResultExam] = useState('');
+  const [resultSubject, setResultSubject] = useState('');
+  const [resultMarks, setResultMarks] = useState('');
+  const [resultMaxMarks, setResultMaxMarks] = useState('100');
   const [announcementTitle, setAnnouncementTitle] = useState('');
   const [announcementBody, setAnnouncementBody] = useState('');
   const [announcementSaving, setAnnouncementSaving] = useState(false);
@@ -1430,6 +1440,57 @@ export default function LearningHub({
       setError(requestError instanceof Error
         ? requestError.message
         : 'Unable to save attendance.');
+      setSchoolRecordsLoading(false);
+    }
+  };
+
+  const saveFeePayment = async () => {
+    setSchoolRecordsLoading(true);
+    setError('');
+    try {
+      await apiRequest('/school/fees', {
+        token,
+        method: 'POST',
+        body: {
+          student: feeStudentId,
+          amountKes: Number(feeAmount),
+          term: feeTerm,
+          reference: feeReference,
+          paidAt: new Date().toISOString(),
+        },
+      });
+      setNotice('Fee payment saved.');
+      await loadSchoolRecords('fees');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to save fee payment.');
+      setSchoolRecordsLoading(false);
+    }
+  };
+
+  const saveResult = async () => {
+    setSchoolRecordsLoading(true);
+    setError('');
+    try {
+      await apiRequest('/school/results', {
+        token,
+        method: 'POST',
+        body: {
+          student: resultStudentId,
+          class: resultClassId,
+          exam: resultExam,
+          subject: resultSubject,
+          marks: Number(resultMarks),
+          maxMarks: Number(resultMaxMarks),
+        },
+      });
+      setNotice('School result saved.');
+      await loadSchoolRecords('results');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to save school result.');
       setSchoolRecordsLoading(false);
     }
   };
@@ -2520,6 +2581,46 @@ export default function LearningHub({
                   title="Save attendance"
                   onPress={() => { void saveAttendance(); }}
                   disabled={!attendanceStudentId || !attendanceClassId || !attendanceDate}
+                />
+              </View>
+            ) : null}
+            {schoolRecordsType === 'fees' ? (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Record fee payment</Text>
+                <Text style={styles.label}>Student ID</Text>
+                <TextInput autoCapitalize="none" onChangeText={setFeeStudentId} style={styles.input} value={feeStudentId} />
+                <Text style={styles.label}>Amount (KES)</Text>
+                <TextInput keyboardType="number-pad" onChangeText={setFeeAmount} style={styles.input} value={feeAmount} />
+                <Text style={styles.label}>Term</Text>
+                <TextInput onChangeText={setFeeTerm} style={styles.input} value={feeTerm} />
+                <Text style={styles.label}>Reference</Text>
+                <TextInput onChangeText={setFeeReference} style={styles.input} value={feeReference} />
+                <ActionButton
+                  title="Save fee payment"
+                  onPress={() => { void saveFeePayment(); }}
+                  disabled={!feeStudentId || !feeAmount || !feeTerm}
+                />
+              </View>
+            ) : null}
+            {schoolRecordsType === 'results' ? (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Record school result</Text>
+                <Text style={styles.label}>Student ID</Text>
+                <TextInput autoCapitalize="none" onChangeText={setResultStudentId} style={styles.input} value={resultStudentId} />
+                <Text style={styles.label}>Class ID</Text>
+                <TextInput autoCapitalize="none" onChangeText={setResultClassId} style={styles.input} value={resultClassId} />
+                <Text style={styles.label}>Exam</Text>
+                <TextInput onChangeText={setResultExam} style={styles.input} value={resultExam} />
+                <Text style={styles.label}>Subject</Text>
+                <TextInput onChangeText={setResultSubject} style={styles.input} value={resultSubject} />
+                <Text style={styles.label}>Marks</Text>
+                <TextInput keyboardType="number-pad" onChangeText={setResultMarks} style={styles.input} value={resultMarks} />
+                <Text style={styles.label}>Maximum marks</Text>
+                <TextInput keyboardType="number-pad" onChangeText={setResultMaxMarks} style={styles.input} value={resultMaxMarks} />
+                <ActionButton
+                  title="Save result"
+                  onPress={() => { void saveResult(); }}
+                  disabled={!resultStudentId || !resultClassId || !resultExam || !resultSubject || !resultMarks}
                 />
               </View>
             ) : null}
