@@ -2974,7 +2974,8 @@ export default function LearningHub({
   const isMainScreen = screen === 'home' || screen === 'admin' || screen === 'admin-users'
     || screen === 'permissions' || screen === 'branding' || screen === 'profile' || screen === 'security' || screen === 'create-course'
     || screen === 'ai' || screen === 'school' || screen === 'spreadsheets'
-    || screen === 'courses' || screen === 'announcements' || screen === 'create-announcement';
+    || screen === 'courses' || screen === 'announcements' || screen === 'create-announcement'
+    || screen === 'grades';
   const assignmentDraft = activeAssignment
     ? offlineDrafts.find((draft) => draft.id === `assignment:${activeAssignment._id}`)
     : undefined;
