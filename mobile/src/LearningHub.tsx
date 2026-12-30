@@ -297,6 +297,7 @@ export default function LearningHub({
   const [workbooks, setWorkbooks] = useState<Array<{ _id: string; title: string }>>([]);
   const [workbookTitle, setWorkbookTitle] = useState('');
   const [workbooksLoading, setWorkbooksLoading] = useState(false);
+  const [brandingPrimary, setBrandingPrimary] = useState('#3157d5');
   const [activeCourse, setActiveCourse] = useState<Course | null>(null);
   const [courseHasAccess, setCourseHasAccess] = useState(false);
   const [completedLessons, setCompletedLessons] = useState<string[]>([]);
@@ -654,6 +655,23 @@ export default function LearningHub({
     void loadHome();
     return () => { active = false; };
   }, [offlineStoreAvailable, offlineStoreReady, reloadHome, token, user._id, user.role]);
+
+  useEffect(() => {
+    let active = true;
+    apiRequest<{
+      primaryColor?: string;
+      accountColor?: string;
+      accountBackgroundColor?: string;
+      accountTextColor?: string;
+    }>('/branding/me', { token })
+      .then((branding) => {
+        if (active) setBrandingPrimary(branding.accountColor || branding.primaryColor || '#3157d5');
+      })
+      .catch(() => {
+        if (active) setBrandingPrimary('#3157d5');
+      });
+    return () => { active = false; };
+  }, [token]);
 
   useEffect(() => {
     if (screen !== 'admin' || (user.role !== 'admin' && user.role !== 'superadmin')) return;
@@ -1521,9 +1539,9 @@ export default function LearningHub({
 
   return (
     <View style={styles.page}>
-      <View style={styles.header}>
+      <View style={[styles.header, { borderTopColor: brandingPrimary, borderTopWidth: 3 }]}>
         <View>
-          <Text style={styles.headerTitle}>LMSApp</Text>
+          <Text style={[styles.headerTitle, { color: brandingPrimary }]}>LMSApp</Text>
           <Text style={styles.headerSubtitle}>{user.name} · {user.role}</Text>
           <Text style={styles.connectionStatus}>
             {!isOnline ? 'OFFLINE' : offlineSession ? 'REVALIDATING' : 'ONLINE'}
@@ -1532,7 +1550,7 @@ export default function LearningHub({
           </Text>
         </View>
         <Pressable accessibilityRole="button" onPress={onSignOut} style={styles.signOutButton}>
-          <Text style={styles.signOutText}>Sign out</Text>
+          <Text style={[styles.signOutText, { color: brandingPrimary }]}>Sign out</Text>
         </Pressable>
       </View>
       {isMainScreen ? (
