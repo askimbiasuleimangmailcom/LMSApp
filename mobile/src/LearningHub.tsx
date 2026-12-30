@@ -380,6 +380,11 @@ export default function LearningHub({
     name: string;
   }>>([]);
   const [customTableName, setCustomTableName] = useState('');
+  const [customTableRows, setCustomTableRows] = useState<Array<{
+    _id: string;
+    values?: Record<string, unknown>;
+  }>>([]);
+  const [selectedCustomTableId, setSelectedCustomTableId] = useState('');
   const [sheetCells, setSheetCells] = useState<Record<string, { v?: unknown; f?: string }>>({});
   const [cellAddress, setCellAddress] = useState('row:0:0');
   const [cellValue, setCellValue] = useState('');
@@ -2208,6 +2213,24 @@ export default function LearningHub({
     }
   };
 
+  const loadCustomTableRows = async (tableId: string) => {
+    setSelectedCustomTableId(tableId);
+    setSchoolRecordsLoading(true);
+    setError('');
+    try {
+      const response = await apiRequest<{
+        rows: Array<{ _id: string; values?: Record<string, unknown> }>;
+      }>(`/school/custom-tables/${tableId}/rows`, { token });
+      setCustomTableRows(response.rows);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to load custom table rows.');
+    } finally {
+      setSchoolRecordsLoading(false);
+    }
+  };
+
   const loadSchoolAudit = async () => {
     setSchoolRecordsLoading(true);
     setError('');
@@ -3957,8 +3980,21 @@ export default function LearningHub({
                     disabled={!customTableName.trim()}
                   />
                   {customTables.map((table) => (
-                    <View key={table._id} style={styles.card}>
+                    <Pressable
+                      key={table._id}
+                      onPress={() => { void loadCustomTableRows(table._id); }}
+                      style={[styles.card, selectedCustomTableId === table._id && styles.lessonRowActive]}
+                    >
                       <Text style={styles.cardTitle}>{table.name}</Text>
+                    </Pressable>
+                  ))}
+                  {customTableRows.map((row) => (
+                    <View key={row._id} style={styles.card}>
+                      <Text style={styles.bodyText}>
+                        {Object.entries(row.values || {})
+                          .map(([key, value]) => `${key}: ${String(value ?? '—')}`)
+                          .join('\n') || 'Empty row'}
+                      </Text>
                     </View>
                   ))}
                 </View>
