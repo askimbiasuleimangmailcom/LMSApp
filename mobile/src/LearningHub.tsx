@@ -305,7 +305,11 @@ export default function LearningHub({
   const [aiMessage, setAiMessage] = useState('');
   const [aiResponse, setAiResponse] = useState('');
   const [generatingAi, setGeneratingAi] = useState(false);
-  const [aiProviders, setAiProviders] = useState<string[]>([]);
+  const [aiProviders, setAiProviders] = useState<Array<{
+    id: string;
+    name: string;
+    available?: boolean;
+  }>>([]);
   const [aiProvider, setAiProvider] = useState('');
   const [aiAction, setAiAction] = useState('platform_assistant');
   const [aiConversations, setAiConversations] = useState<Array<{
@@ -1113,7 +1117,9 @@ export default function LearningHub({
     setError('');
     try {
       const [providerResult, conversationResult] = await Promise.allSettled([
-        apiRequest<{ providers: string[] }>('/ai/providers', { token }),
+        apiRequest<{
+          providers: Array<{ id: string; name: string; available?: boolean }>;
+        }>('/ai/providers', { token }),
         apiRequest<{
           conversations: Array<{
             _id: string;
@@ -1125,7 +1131,7 @@ export default function LearningHub({
       ]);
       if (providerResult.status === 'fulfilled') {
         setAiProviders(providerResult.value.providers);
-        setAiProvider(providerResult.value.providers[0] || '');
+        setAiProvider(providerResult.value.providers.find((provider) => provider.available)?.id || '');
       }
       if (conversationResult.status === 'fulfilled') {
         setAiConversations(conversationResult.value.conversations);
@@ -2058,10 +2064,11 @@ export default function LearningHub({
               <View style={styles.switcher}>
                 {aiProviders.map((provider) => (
                   <ActionButton
-                    key={provider}
-                    title={provider}
-                    onPress={() => setAiProvider(provider)}
-                    secondary={aiProvider !== provider}
+                    key={provider.id}
+                    title={provider.name}
+                    onPress={() => setAiProvider(provider.id)}
+                    secondary={aiProvider !== provider.id}
+                    disabled={provider.available === false}
                   />
                 ))}
               </View>
