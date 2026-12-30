@@ -215,6 +215,7 @@ type Screen =
   | 'resources'
   | 'assignments'
   | 'assignment'
+  | 'grades'
   | 'discussions';
 
 type Props = {
@@ -494,6 +495,12 @@ export default function LearningHub({
   const [gradingSubmissionId, setGradingSubmissionId] = useState('');
   const [gradePoints, setGradePoints] = useState('');
   const [gradeFeedback, setGradeFeedback] = useState('');
+  const [studentGrades, setStudentGrades] = useState<Array<{
+    _id: string;
+    points?: number;
+    feedback?: string;
+    assignment?: { title?: string };
+  }>>([]);
   const [lessonVideoUrl, setLessonVideoUrl] = useState('');
   const [lessonDuration, setLessonDuration] = useState('1');
   const [lessonObjectives, setLessonObjectives] = useState('');
@@ -2926,6 +2933,29 @@ export default function LearningHub({
     setScreen('courses');
   };
 
+  const loadStudentGrades = async () => {
+    setLoadingSection(true);
+    setError('');
+    try {
+      const response = await apiRequest<{
+        grades: Array<{
+          _id: string;
+          points?: number;
+          feedback?: string;
+          assignment?: { title?: string };
+        }>;
+      }>('/learning-tools/grades', { token });
+      setStudentGrades(response.grades);
+      setScreen('grades');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to load grades.');
+    } finally {
+      setLoadingSection(false);
+    }
+  };
+
   const navButton = (title: string, destination: Screen) => (
     <Pressable
       accessibilityRole="button"
@@ -3082,6 +3112,11 @@ export default function LearningHub({
           </Pressable>
           {navButton('Courses', 'courses')}
           {navButton('Announcements', 'announcements')}
+          {isStudent ? (
+            <Pressable accessibilityRole="button" onPress={() => { void loadStudentGrades(); }} style={styles.navButton}>
+              <Text style={styles.navButtonText}>Grades</Text>
+            </Pressable>
+          ) : null}
           {user.role === 'admin' || user.role === 'superadmin'
             ? navButton('Publish', 'create-announcement')
             : null}
@@ -4919,6 +4954,25 @@ export default function LearningHub({
                   />
                 ) : null}
               </>
+            ) : null}
+          </>
+        ) : null}
+
+        {screen === 'grades' ? (
+          <>
+            <ActionButton title="Back" onPress={() => setScreen('home')} secondary />
+            <Text style={styles.eyebrow}>ACADEMIC RECORD</Text>
+            <Text style={styles.heading}>Grades</Text>
+            {loadingSection ? <ActivityIndicator color={brand} /> : null}
+            {studentGrades.map((grade) => (
+              <View key={grade._id} style={styles.card}>
+                <Text style={styles.cardTitle}>{grade.assignment?.title || 'Assignment'}</Text>
+                <Text style={styles.progressText}>{grade.points ?? 0} points</Text>
+                {grade.feedback ? <Text style={styles.bodyText}>{grade.feedback}</Text> : null}
+              </View>
+            ))}
+            {!loadingSection && !studentGrades.length ? (
+              <Text style={styles.emptyText}>No graded assignments are available.</Text>
             ) : null}
           </>
         ) : null}
