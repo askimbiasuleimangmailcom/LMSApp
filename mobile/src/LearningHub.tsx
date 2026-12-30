@@ -2941,6 +2941,26 @@ export default function LearningHub({
     }
   };
 
+  const updateDiscussionPost = async (post: DiscussionPost) => {
+    setLoadingSection(true);
+    setError('');
+    try {
+      await apiRequest(`/learning-tools/discussions/${post._id}`, {
+        token,
+        method: 'PATCH',
+        body: { content: `${post.content} (edited)` },
+      });
+      setNotice('Discussion post updated.');
+      await loadDiscussions();
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to update discussion post.');
+    } finally {
+      setLoadingSection(false);
+    }
+  };
+
   return (
     <View style={styles.page}>
       <View style={[styles.header, { borderTopColor: brandingPrimary, borderTopWidth: 3 }]}>
@@ -4855,12 +4875,20 @@ export default function LearningHub({
                   </Pressable>
                 ) : null}
                 {!isStudent || post.author?.name === user.name ? (
-                  <Pressable
-                    onPress={() => { void deleteDiscussionPost(post._id); }}
-                    disabled={loadingSection}
-                  >
-                    <Text style={styles.errorText}>Delete post</Text>
-                  </Pressable>
+                  <View style={styles.switcher}>
+                    <Pressable
+                      onPress={() => { void updateDiscussionPost(post); }}
+                      disabled={loadingSection}
+                    >
+                      <Text style={styles.linkText}>Edit post</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={() => { void deleteDiscussionPost(post._id); }}
+                      disabled={loadingSection}
+                    >
+                      <Text style={styles.errorText}>Delete post</Text>
+                    </Pressable>
+                  </View>
                 ) : null}
               </View>
             ))}
