@@ -470,6 +470,8 @@ export default function LearningHub({
   const [lessonDuration, setLessonDuration] = useState('1');
   const [lessonObjectives, setLessonObjectives] = useState('');
   const [lessonTakeaways, setLessonTakeaways] = useState('');
+  const [lessonChapterTitle, setLessonChapterTitle] = useState('');
+  const [lessonSubchapterTitle, setLessonSubchapterTitle] = useState('');
   const [twoFactorMethods, setTwoFactorMethods] = useState<string[]>([]);
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const [twoFactorSetupRequired, setTwoFactorSetupRequired] = useState(false);
@@ -1503,6 +1505,8 @@ export default function LearningHub({
     setLessonDuration(String(lesson.duration || 1));
     setLessonObjectives((lesson.objectives || []).join('\n'));
     setLessonTakeaways((lesson.keyTakeaways || []).join('\n'));
+    setLessonChapterTitle(lesson.chapterTitle || '');
+    setLessonSubchapterTitle(lesson.subchapterTitle || '');
   };
 
   const saveCourseLessonEdit = async () => {
@@ -1515,6 +1519,8 @@ export default function LearningHub({
       duration: Number(lessonDuration) || 1,
       objectives: lessonObjectives.split(/\r?\n/).map((value) => value.trim()).filter(Boolean),
       keyTakeaways: lessonTakeaways.split(/\r?\n/).map((value) => value.trim()).filter(Boolean),
+      chapterTitle: lessonChapterTitle,
+      subchapterTitle: lessonSubchapterTitle,
     });
   };
 
@@ -4127,6 +4133,18 @@ export default function LearningHub({
                                   onChangeText={setLessonVideoUrl}
                                   style={styles.input}
                                   value={lessonVideoUrl}
+                                />
+                                <Text style={styles.label}>Chapter title</Text>
+                                <TextInput
+                                  onChangeText={setLessonChapterTitle}
+                                  style={styles.input}
+                                  value={lessonChapterTitle}
+                                />
+                                <Text style={styles.label}>Subchapter title</Text>
+                                <TextInput
+                                  onChangeText={setLessonSubchapterTitle}
+                                  style={styles.input}
+                                  value={lessonSubchapterTitle}
                                 />
                                 <Text style={styles.label}>Duration (minutes)</Text>
                                 <TextInput
