@@ -1314,6 +1314,23 @@ export default function LearningHub({
     }
   };
 
+  const deleteManagedCourse = async (courseId: string) => {
+    setError('');
+    try {
+      await apiRequest(`/courses/${courseId}`, {
+        token,
+        method: 'DELETE',
+      });
+      setManagedCourses((courses) => courses.filter((course) => course._id !== courseId));
+      setNotice('Course deleted.');
+      setScreen('courses');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to delete course.');
+    }
+  };
+
   const enrollInCourse = async () => {
     if (!activeCourse) return;
     setStartingPayment(true);
@@ -3646,6 +3663,13 @@ export default function LearningHub({
                           secondary
                         />
                       </>
+                    ) : null}
+                    {!isStudent ? (
+                      <ActionButton
+                        title="Delete course"
+                        onPress={() => { void deleteManagedCourse(activeCourse._id); }}
+                        secondary
+                      />
                     ) : null}
                     {!courseHasAccess ? (
                       <>
