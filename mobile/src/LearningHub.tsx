@@ -1386,6 +1386,25 @@ export default function LearningHub({
     }
   };
 
+  const deleteAnnouncement = async (announcementId: string) => {
+    setAnnouncementSaving(true);
+    setError('');
+    try {
+      await apiRequest(`/announcements/${announcementId}`, {
+        token,
+        method: 'DELETE',
+      });
+      setNotice('Announcement deleted.');
+      setReloadHome((value) => value + 1);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to delete announcement.');
+    } finally {
+      setAnnouncementSaving(false);
+    }
+  };
+
   const openSpreadsheets = async () => {
     setScreen('spreadsheets');
     setWorkbooksLoading(true);
@@ -3162,6 +3181,15 @@ export default function LearningHub({
                 </View>
                 <Text style={styles.muted}>{formatDate(announcement.createdAt)} · {announcement.author?.name || 'LMS'}</Text>
                 <Text style={styles.bodyText}>{displayText(announcement.body)}</Text>
+                {user.role === 'admin' || user.role === 'superadmin' ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => { void deleteAnnouncement(announcement._id); }}
+                    disabled={announcementSaving}
+                  >
+                    <Text style={styles.errorText}>Delete</Text>
+                  </Pressable>
+                ) : null}
               </View>
             ))}
             {!announcements.length && !error ? <Text style={styles.emptyText}>No announcements to show.</Text> : null}
