@@ -2340,6 +2340,32 @@ export default function LearningHub({
     }
   };
 
+  const updateScheduleEvent = async (event: ScheduleEvent) => {
+    setLoadingSchedule(true);
+    setError('');
+    try {
+      await apiRequest(`/learning-tools/schedule/${event._id}`, {
+        token,
+        method: 'PATCH',
+        body: {
+          title: event.title,
+          startsAt: event.startsAt,
+          endsAt: event.endsAt,
+          location: event.location,
+          description: event.description,
+        },
+      });
+      setNotice('Schedule event updated.');
+      await loadSchedule();
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to update schedule event.');
+    } finally {
+      setLoadingSchedule(false);
+    }
+  };
+
   const loadResources = async () => {
     if (!activeCourse) return;
     setScreen('resources');
@@ -4030,11 +4056,18 @@ export default function LearningHub({
                         {event.location ? <Text style={styles.muted}>{event.location}</Text> : null}
                         {event.description ? <Text style={styles.bodyText}>{displayText(event.description)}</Text> : null}
                         {!isStudent ? (
-                          <ActionButton
-                            title="Remove event"
-                            onPress={() => { void deleteScheduleEvent(event._id); }}
-                            secondary
-                          />
+                          <>
+                            <ActionButton
+                              title="Update title"
+                              onPress={() => { void updateScheduleEvent({ ...event, title: `${event.title} (edited)` }); }}
+                              secondary
+                            />
+                            <ActionButton
+                              title="Remove event"
+                              onPress={() => { void deleteScheduleEvent(event._id); }}
+                              secondary
+                            />
+                          </>
                         ) : null}
                       </View>
                     ))}
