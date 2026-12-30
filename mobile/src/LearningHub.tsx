@@ -319,6 +319,12 @@ export default function LearningHub({
     isArchived?: boolean;
   }>>([]);
   const [activeAiConversationId, setActiveAiConversationId] = useState('');
+  const [aiMessages, setAiMessages] = useState<Array<{
+    _id: string;
+    role?: string;
+    content?: string;
+  }>>([]);
+  const [loadingAiMessages, setLoadingAiMessages] = useState(false);
 
   useEffect(() => {
     const actionByRole: Record<string, string> = {
@@ -1140,6 +1146,24 @@ export default function LearningHub({
       setError(requestError instanceof Error
         ? requestError.message
         : 'Unable to load AI settings.');
+    }
+  };
+
+  const openAiConversation = async (conversationId: string) => {
+    setActiveAiConversationId(conversationId);
+    setLoadingAiMessages(true);
+    setError('');
+    try {
+      const response = await apiRequest<{
+        messages: Array<{ _id: string; role?: string; content?: string }>;
+      }>(`/ai/conversations/${conversationId}/messages?page=1`, { token });
+      setAiMessages(response.messages);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to load this conversation.');
+    } finally {
+      setLoadingAiMessages(false);
     }
   };
 
@@ -2079,7 +2103,7 @@ export default function LearningHub({
                 {aiConversations.slice(0, 10).map((conversation) => (
                   <Pressable
                     key={conversation._id}
-                    onPress={() => setActiveAiConversationId(conversation._id)}
+                    onPress={() => { void openAiConversation(conversation._id); }}
                     style={[styles.lessonRow, activeAiConversationId === conversation._id && styles.lessonRowActive]}
                   >
                     <Text style={styles.cardTitle}>{conversation.title || 'Conversation'}</Text>
@@ -2087,6 +2111,15 @@ export default function LearningHub({
                 ))}
               </View>
             ) : null}
+            {loadingAiMessages ? <ActivityIndicator color={brand} /> : null}
+            {aiMessages.map((message) => (
+              <View key={message._id} style={styles.card}>
+                <Text style={styles.cardTitle}>
+                  {message.role === 'assistant' ? 'LMS AI' : 'You'}
+                </Text>
+                <Text style={styles.bodyText}>{message.content || ''}</Text>
+              </View>
+            ))}
             <TextInput
               multiline
               numberOfLines={5}
