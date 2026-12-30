@@ -1180,6 +1180,26 @@ export default function LearningHub({
     }
   };
 
+  const removeProfilePhoto = async () => {
+    setSavingProfile(true);
+    setError('');
+    try {
+      const response = await apiRequest<{ user: AuthUser; message: string }>('/auth/profile', {
+        token,
+        method: 'PATCH',
+        body: { profile: profileDraft, removeProfilePhoto: true },
+      });
+      onUserRefresh(response.user);
+      setNotice(response.message);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to remove profile photo.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
   const changePassword = async () => {
     setChangingPassword('Changing...');
     setError('');
@@ -2851,6 +2871,12 @@ export default function LearningHub({
                 disabled={savingProfile}
               />
             ) : null}
+            <ActionButton
+              title={savingProfile ? 'Updating...' : 'Remove profile photo'}
+              onPress={() => { void removeProfilePhoto(); }}
+              disabled={savingProfile}
+              secondary
+            />
             {[
               ['firstName', 'First name'],
               ['middleName', 'Middle name'],

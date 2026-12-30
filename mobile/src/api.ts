@@ -92,13 +92,17 @@ export const uploadProfilePhoto = async <T,>(
   fileUri: string,
   token: string,
   profile: Record<string, unknown>,
+  removeProfilePhoto = false,
 ): Promise<T> => {
   const response = await FileSystem.uploadAsync(getApiUrl('/auth/profile'), fileUri, {
     uploadType: FileSystem.FileSystemUploadType.MULTIPART,
     httpMethod: 'PATCH',
     fieldName: 'profilePhoto',
     headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
-    parameters: { profile: JSON.stringify(profile) },
+    parameters: {
+      profile: JSON.stringify(profile),
+      ...(removeProfilePhoto ? { removeProfilePhoto: 'true' } : {}),
+    },
   });
   let data: unknown;
   try {
