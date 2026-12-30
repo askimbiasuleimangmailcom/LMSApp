@@ -305,6 +305,26 @@ export default function LearningHub({
   const [aiMessage, setAiMessage] = useState('');
   const [aiResponse, setAiResponse] = useState('');
   const [generatingAi, setGeneratingAi] = useState(false);
+  const [aiProviders, setAiProviders] = useState<string[]>([]);
+  const [aiProvider, setAiProvider] = useState('');
+  const [aiAction, setAiAction] = useState('platform_assistant');
+  const [aiConversations, setAiConversations] = useState<Array<{
+    _id: string;
+    title?: string;
+    isPinned?: boolean;
+    isArchived?: boolean;
+  }>>([]);
+  const [activeAiConversationId, setActiveAiConversationId] = useState('');
+
+  useEffect(() => {
+    const actionByRole: Record<string, string> = {
+      student: 'tutor',
+      instructor: 'instructor_draft',
+      admin: 'admin_assistant',
+      superadmin: 'platform_assistant',
+    };
+    setAiAction(actionByRole[user.role] || 'platform_assistant');
+  }, [user.role]);
   const [schoolOverview, setSchoolOverview] = useState<{
     summary?: SchoolSummary;
     students?: Array<{ _id: string; firstName?: string; lastName?: string; admissionNumber?: string }>;
@@ -475,6 +495,7 @@ export default function LearningHub({
         if (active) setOfflineStoreReady(true);
       }
     };
+
     void initializeOfflineStore();
     return () => { active = false; };
   }, [user._id]);
@@ -1042,16 +1063,22 @@ export default function LearningHub({
     setGeneratingAi(true);
     setError('');
     try {
-      const response = await apiRequest<{ turn: { content?: string; assistantContent?: string }; message?: string }>('/ai/generate', {
+      const response = await apiRequest<{
+        turn: { content?: string; assistantContent?: string; conversationId?: string };
+        message?: string;
+      }>('/ai/generate', {
         token,
         method: 'POST',
         body: {
-          action: 'platform_assistant',
+          action: aiAction,
+          provider: aiProvider || undefined,
           message: aiMessage,
           includeLiveData: true,
+          ...(activeAiConversationId ? { conversationId: activeAiConversationId } : {}),
         },
       });
       setAiResponse(response.turn?.content || response.turn?.assistantContent || response.message || 'AI returned no text.');
+      setActiveAiConversationId(response.turn?.conversationId || activeAiConversationId);
     } catch (requestError) {
       setError(requestError instanceof Error
         ? requestError.message
@@ -1078,6 +1105,35 @@ export default function LearningHub({
         : 'Unable to load school overview.');
     } finally {
       setSchoolLoading(false);
+    }
+  };
+
+  const openAi = async () => {
+    setScreen('ai');
+    setError('');
+    try {
+      const [providerResult, conversationResult] = await Promise.allSettled([
+        apiRequest<{ providers: string[] }>('/ai/providers', { token }),
+        apiRequest<{
+          conversations: Array<{
+            _id: string;
+            title?: string;
+            isPinned?: boolean;
+            isArchived?: boolean;
+          }>;
+        }>('/ai/conversations?archived=false&page=1', { token }),
+      ]);
+      if (providerResult.status === 'fulfilled') {
+        setAiProviders(providerResult.value.providers);
+        setAiProvider(providerResult.value.providers[0] || '');
+      }
+      if (conversationResult.status === 'fulfilled') {
+        setAiConversations(conversationResult.value.conversations);
+      }
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to load AI settings.');
     }
   };
 
@@ -1692,7 +1748,9 @@ export default function LearningHub({
           {user.role === 'instructor' || user.role === 'admin' || user.role === 'superadmin'
             ? navButton('Create', 'create-course')
             : null}
-          {navButton('AI', 'ai')}
+          <Pressable accessibilityRole="button" onPress={() => { void openAi(); }} style={styles.navButton}>
+            <Text style={styles.navButtonText}>AI</Text>
+          </Pressable>
           <Pressable accessibilityRole="button" onPress={() => { void openSchool(); }} style={styles.navButton}>
             <Text style={styles.navButtonText}>School</Text>
           </Pressable>
@@ -1996,6 +2054,32 @@ export default function LearningHub({
           <>
             <Text style={styles.eyebrow}>AI ASSISTANT</Text>
             <Text style={styles.heading}>Ask LMS AI</Text>
+            {aiProviders.length ? (
+              <View style={styles.switcher}>
+                {aiProviders.map((provider) => (
+                  <ActionButton
+                    key={provider}
+                    title={provider}
+                    onPress={() => setAiProvider(provider)}
+                    secondary={aiProvider !== provider}
+                  />
+                ))}
+              </View>
+            ) : null}
+            {aiConversations.length ? (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Recent conversations</Text>
+                {aiConversations.slice(0, 10).map((conversation) => (
+                  <Pressable
+                    key={conversation._id}
+                    onPress={() => setActiveAiConversationId(conversation._id)}
+                    style={[styles.lessonRow, activeAiConversationId === conversation._id && styles.lessonRowActive]}
+                  >
+                    <Text style={styles.cardTitle}>{conversation.title || 'Conversation'}</Text>
+                  </Pressable>
+                ))}
+              </View>
+            ) : null}
             <TextInput
               multiline
               numberOfLines={5}
