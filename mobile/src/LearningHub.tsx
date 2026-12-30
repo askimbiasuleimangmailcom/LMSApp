@@ -352,6 +352,7 @@ export default function LearningHub({
     sheets?: Array<{ sheetId: string; name: string }>;
   } | null>(null);
   const [selectedSheetId, setSelectedSheetId] = useState('');
+  const [sheetCells, setSheetCells] = useState<Record<string, { v?: unknown; f?: string }>>({});
   const [cellAddress, setCellAddress] = useState('row:0:0');
   const [cellValue, setCellValue] = useState('');
   const [schoolRecords, setSchoolRecords] = useState<Array<Record<string, unknown>>>([]);
@@ -1370,9 +1371,15 @@ export default function LearningHub({
     try {
       const response = await apiRequest<{
         workbook: { _id: string; title: string; sheets?: Array<{ sheetId: string; name: string }> };
+        sheets?: Array<{ sheetId: string; cells?: Record<string, { v?: unknown; f?: string }> }>;
       }>(`/workbooks/${workbookId}`, { token });
       setSelectedWorkbook(response.workbook);
       setSelectedSheetId(response.workbook.sheets?.[0]?.sheetId || '');
+      setSheetCells(Object.fromEntries(
+        (response as { sheets?: Array<{ sheetId: string; cells?: Record<string, { v?: unknown; f?: string }> }> }).sheets
+          ?.filter((sheet) => sheet.sheetId === response.workbook.sheets?.[0]?.sheetId)
+          .flatMap((sheet) => Object.entries(sheet.cells || {})) || [],
+      ));
     } catch (requestError) {
       setError(requestError instanceof Error
         ? requestError.message
@@ -1416,6 +1423,10 @@ export default function LearningHub({
         },
       });
       setNotice(`Saved ${cellAddress}`);
+      setSheetCells((current) => ({
+        ...current,
+        [cellAddress]: { v: cellValue },
+      }));
     } catch (requestError) {
       setError(requestError instanceof Error
         ? requestError.message
@@ -2494,10 +2505,27 @@ export default function LearningHub({
                 {(selectedWorkbook.sheets || []).map((sheet) => (
                   <Pressable
                     key={sheet.sheetId}
-                    onPress={() => setSelectedSheetId(sheet.sheetId)}
+                    onPress={() => {
+                      setSelectedSheetId(sheet.sheetId);
+                      setCellAddress('row:0:0');
+                      setCellValue('');
+                    }}
                     style={[styles.lessonRow, selectedSheetId === sheet.sheetId && styles.lessonRowActive]}
                   >
                     <Text style={styles.cardTitle}>{sheet.name}</Text>
+                  </Pressable>
+                ))}
+                {Object.entries(sheetCells).slice(0, 30).map(([address, cell]) => (
+                  <Pressable
+                    key={address}
+                    onPress={() => {
+                      setCellAddress(address);
+                      setCellValue(String(cell.v ?? cell.f ?? ''));
+                    }}
+                    style={styles.card}
+                  >
+                    <Text style={styles.cardTitle}>{address}</Text>
+                    <Text style={styles.bodyText}>{String(cell.v ?? cell.f ?? '')}</Text>
                   </Pressable>
                 ))}
                 <Text style={styles.label}>Cell address</Text>
