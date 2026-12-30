@@ -146,9 +146,18 @@ type AdminMetrics = {
   };
 };
 
+type AdminUser = {
+  _id: string;
+  name: string;
+  email: string;
+  role: 'student' | 'instructor' | 'admin' | 'superadmin';
+  isActive: boolean;
+};
+
 type Screen =
   | 'home'
   | 'admin'
+  | 'admin-users'
   | 'courses'
   | 'announcements'
   | 'course'
@@ -242,6 +251,9 @@ export default function LearningHub({
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [adminMetrics, setAdminMetrics] = useState<AdminMetrics | null>(null);
   const [loadingAdminMetrics, setLoadingAdminMetrics] = useState(false);
+  const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
+  const [loadingAdminUsers, setLoadingAdminUsers] = useState(false);
+  const [updatingAdminUserId, setUpdatingAdminUserId] = useState('');
   const [activeCourse, setActiveCourse] = useState<Course | null>(null);
   const [courseHasAccess, setCourseHasAccess] = useState(false);
   const [completedLessons, setCompletedLessons] = useState<string[]>([]);
@@ -621,6 +633,78 @@ export default function LearningHub({
     void loadAdminMetrics();
     return () => { active = false; };
   }, [screen, token, user.role]);
+
+  useEffect(() => {
+    if (screen !== 'admin-users' || (user.role !== 'admin' && user.role !== 'superadmin')) return;
+    let active = true;
+    const loadAdminUsers = async () => {
+      setLoadingAdminUsers(true);
+      setError('');
+      try {
+        const response = await apiRequest<{ users: AdminUser[] }>('/admin/users?page=1&limit=100', { token });
+        if (active) setAdminUsers(response.users);
+      } catch (requestError) {
+        if (active) {
+          setError(requestError instanceof Error
+            ? requestError.message
+            : 'Unable to load admin users.');
+        }
+      } finally {
+        if (active) setLoadingAdminUsers(false);
+      }
+    };
+    void loadAdminUsers();
+    return () => { active = false; };
+  }, [screen, token, user.role]);
+
+  const updateAdminUserRole = async (target: AdminUser) => {
+    const nextRole = target.role === 'student'
+      ? 'instructor'
+      : target.role === 'instructor'
+        ? 'admin'
+        : target.role === 'admin'
+          ? 'superadmin'
+          : 'student';
+    setUpdatingAdminUserId(target._id);
+    setError('');
+    try {
+      await apiRequest(`/admin/users/${target._id}/role`, {
+        token,
+        method: 'PATCH',
+        body: { role: nextRole },
+      });
+      setAdminUsers((users) => users.map((item) => item._id === target._id
+        ? { ...item, role: nextRole }
+        : item));
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to update the account role.');
+    } finally {
+      setUpdatingAdminUserId('');
+    }
+  };
+
+  const updateAdminUserStatus = async (target: AdminUser) => {
+    setUpdatingAdminUserId(target._id);
+    setError('');
+    try {
+      await apiRequest(`/admin/users/${target._id}/status`, {
+        token,
+        method: 'PATCH',
+        body: { isActive: !target.isActive },
+      });
+      setAdminUsers((users) => users.map((item) => item._id === target._id
+        ? { ...item, isActive: !item.isActive }
+        : item));
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to update the account status.');
+    } finally {
+      setUpdatingAdminUserId('');
+    }
+  };
 
   const loadCatalog = async (page: number, append: boolean) => {
     setLoadingCatalog(true);
@@ -1118,7 +1202,7 @@ export default function LearningHub({
     </Pressable>
   );
 
-  const isMainScreen = screen === 'home' || screen === 'admin' || screen === 'courses' || screen === 'announcements';
+  const isMainScreen = screen === 'home' || screen === 'admin' || screen === 'admin-users' || screen === 'courses' || screen === 'announcements';
   const assignmentDraft = activeAssignment
     ? offlineDrafts.find((draft) => draft.id === `assignment:${activeAssignment._id}`)
     : undefined;
@@ -1183,6 +1267,9 @@ export default function LearningHub({
           {navButton('Home', 'home')}
           {user.role === 'admin' || user.role === 'superadmin'
             ? navButton('Admin', 'admin')
+            : null}
+          {user.role === 'admin' || user.role === 'superadmin'
+            ? navButton('Users', 'admin-users')
             : null}
           {navButton('Courses', 'courses')}
           {navButton('Announcements', 'announcements')}
@@ -1283,6 +1370,40 @@ export default function LearningHub({
             ) : null}
             {!loadingAdminMetrics && !adminMetrics && !error ? (
               <Text style={styles.emptyText}>No administration metrics are available.</Text>
+            ) : null}
+          </>
+        ) : null}
+
+        {screen === 'admin-users' ? (
+          <>
+            <Text style={styles.eyebrow}>ADMINISTRATION</Text>
+            <Text style={styles.heading}>Account management</Text>
+            {loadingAdminUsers ? <ActivityIndicator color={brand} /> : null}
+            {adminUsers.map((target) => {
+              const updating = updatingAdminUserId === target._id;
+              return (
+                <View key={target._id} style={styles.card}>
+                  <Text style={styles.cardTitle}>{target.name}</Text>
+                  <Text style={styles.muted}>{target.email}</Text>
+                  <Text style={styles.bodyText}>{target.role} · {target.isActive ? 'Active' : 'Suspended'}</Text>
+                  <View style={styles.switcher}>
+                    <ActionButton
+                      title={updating ? 'Updating...' : `Role: ${target.role}`}
+                      onPress={() => { void updateAdminUserRole(target); }}
+                      disabled={updating}
+                      secondary
+                    />
+                    <ActionButton
+                      title={target.isActive ? 'Suspend' : 'Activate'}
+                      onPress={() => { void updateAdminUserStatus(target); }}
+                      disabled={updating}
+                    />
+                  </View>
+                </View>
+              );
+            })}
+            {!loadingAdminUsers && !adminUsers.length && !error ? (
+              <Text style={styles.emptyText}>No accounts are available.</Text>
             ) : null}
           </>
         ) : null}
