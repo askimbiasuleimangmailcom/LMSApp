@@ -5,4 +5,5 @@ export type AuthUser = {
   name: string;
   email: string;
   role: UserRole;
+  profile?: Record<string, unknown>;
 };

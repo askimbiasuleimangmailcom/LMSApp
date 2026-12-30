@@ -158,6 +158,8 @@ type Screen =
   | 'home'
   | 'admin'
   | 'admin-users'
+  | 'profile'
+  | 'security'
   | 'courses'
   | 'announcements'
   | 'course'
@@ -254,6 +256,11 @@ export default function LearningHub({
   const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
   const [loadingAdminUsers, setLoadingAdminUsers] = useState(false);
   const [updatingAdminUserId, setUpdatingAdminUserId] = useState('');
+  const [profileDraft, setProfileDraft] = useState<Record<string, string>>({});
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [changingPassword, setChangingPassword] = useState('');
   const [activeCourse, setActiveCourse] = useState<Course | null>(null);
   const [courseHasAccess, setCourseHasAccess] = useState(false);
   const [completedLessons, setCompletedLessons] = useState<string[]>([]);
@@ -267,6 +274,7 @@ export default function LearningHub({
   const [loadingSchedule, setLoadingSchedule] = useState(false);
   const [loadingSection, setLoadingSection] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [reloadHome, setReloadHome] = useState(0);
   const [offlineStoreReady, setOfflineStoreReady] = useState(false);
   const [offlineStoreAvailable, setOfflineStoreAvailable] = useState(false);
@@ -703,6 +711,74 @@ export default function LearningHub({
         : 'Unable to update the account status.');
     } finally {
       setUpdatingAdminUserId('');
+    }
+  };
+
+  const openProfile = () => {
+    const profile = user.profile && typeof user.profile === 'object'
+      ? user.profile
+      : {};
+    const nameParts = user.name.trim().split(/\s+/).filter(Boolean);
+    setProfileDraft(Object.fromEntries(
+      ['firstName', 'middleName', 'lastName', 'phoneNumber', 'dateOfBirth', 'gender',
+        'nationality', 'address', 'city', 'country', 'timezone', 'preferredLanguage',
+        'bio', 'employeeId', 'designation', 'department', 'organizationName',
+        'institutionName', 'specialization', 'highestQualification', 'yearsOfExperience',
+        'subjects', 'studentId', 'program', 'course', 'semester', 'guardianName',
+        'guardianPhone'].map((key) => [
+        key,
+        String(profile[key] ?? (key === 'firstName'
+          ? nameParts[0] || ''
+          : key === 'lastName'
+            ? nameParts.slice(1).join(' ') || ''
+            : '')),
+      ]),
+    ));
+    setScreen('profile');
+  };
+
+  const saveProfile = async () => {
+    setSavingProfile(true);
+    setError('');
+    try {
+      const response = await apiRequest<{ user: AuthUser; message: string }>('/auth/profile', {
+        token,
+        method: 'PATCH',
+        body: { profile: profileDraft },
+      });
+      onUserRefresh(response.user);
+      setNotice(response.message);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to save profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const changePassword = async () => {
+    setChangingPassword('Changing...');
+    setError('');
+    try {
+      const response = await apiRequest<{ message: string }>('/auth/change-password', {
+        token,
+        method: 'POST',
+        body: {
+          currentPassword,
+          newPassword,
+          confirmPassword: newPassword,
+        },
+      });
+      setNotice(response.message);
+      setCurrentPassword('');
+      setNewPassword('');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to change password.');
+    } finally {
+      setChangingPassword('');
     }
   };
 
@@ -1202,7 +1278,9 @@ export default function LearningHub({
     </Pressable>
   );
 
-  const isMainScreen = screen === 'home' || screen === 'admin' || screen === 'admin-users' || screen === 'courses' || screen === 'announcements';
+  const isMainScreen = screen === 'home' || screen === 'admin' || screen === 'admin-users'
+    || screen === 'profile' || screen === 'security' || screen === 'courses'
+    || screen === 'announcements';
   const assignmentDraft = activeAssignment
     ? offlineDrafts.find((draft) => draft.id === `assignment:${activeAssignment._id}`)
     : undefined;
@@ -1265,6 +1343,10 @@ export default function LearningHub({
       {isMainScreen ? (
         <View style={styles.nav}>
           {navButton('Home', 'home')}
+          <Pressable accessibilityRole="button" onPress={openProfile} style={styles.navButton}>
+            <Text style={styles.navButtonText}>Profile</Text>
+          </Pressable>
+          {navButton('Security', 'security')}
           {user.role === 'admin' || user.role === 'superadmin'
             ? navButton('Admin', 'admin')
             : null}
@@ -1289,6 +1371,7 @@ export default function LearningHub({
             ) : null}
           </View>
         ) : null}
+        {notice ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text> : null}
         {screen === 'home' ? (
           <>
             <Text style={styles.eyebrow}>{isStudent ? 'STUDENT WORKSPACE' : 'STAFF WORKSPACE'}</Text>
@@ -1405,6 +1488,99 @@ export default function LearningHub({
             {!loadingAdminUsers && !adminUsers.length && !error ? (
               <Text style={styles.emptyText}>No accounts are available.</Text>
             ) : null}
+          </>
+        ) : null}
+
+        {screen === 'profile' ? (
+          <>
+            <Text style={styles.eyebrow}>ACCOUNT</Text>
+            <Text style={styles.heading}>Edit profile</Text>
+            {[
+              ['firstName', 'First name'],
+              ['middleName', 'Middle name'],
+              ['lastName', 'Last name'],
+              ['phoneNumber', 'Phone number'],
+              ['dateOfBirth', 'Date of birth'],
+              ['gender', 'Gender'],
+              ['nationality', 'Nationality'],
+              ['address', 'Address'],
+              ['city', 'City'],
+              ['country', 'Country'],
+              ['timezone', 'Timezone'],
+              ['preferredLanguage', 'Preferred language'],
+              ['employeeId', 'Employee ID'],
+              ['designation', 'Designation'],
+              ['department', 'Department'],
+              ['organizationName', 'Organization name'],
+              ['institutionName', 'Institution name'],
+              ['specialization', 'Specialization'],
+              ['highestQualification', 'Highest qualification'],
+              ['yearsOfExperience', 'Years of experience'],
+              ['subjects', 'Subjects'],
+              ['studentId', 'Student ID'],
+              ['program', 'Program'],
+              ['course', 'Course of study'],
+              ['semester', 'Semester'],
+              ['guardianName', 'Guardian name'],
+              ['guardianPhone', 'Guardian phone'],
+            ].map(([key, label]) => (
+              <View key={key} style={styles.formField}>
+                <Text style={styles.label}>{label}</Text>
+                <TextInput
+                  autoCapitalize="none"
+                  onChangeText={(value) => setProfileDraft((current) => ({ ...current, [key]: value }))}
+                  style={styles.input}
+                  value={profileDraft[key] || ''}
+                />
+              </View>
+            ))}
+            <Text style={styles.label}>Bio</Text>
+            <TextInput
+              multiline
+              numberOfLines={4}
+              onChangeText={(value) => setProfileDraft((current) => ({ ...current, bio: value }))}
+              style={[styles.input, styles.textArea]}
+              value={profileDraft.bio || ''}
+            />
+            <ActionButton
+              title={savingProfile ? 'Saving...' : 'Save profile'}
+              onPress={() => { void saveProfile(); }}
+              disabled={savingProfile}
+            />
+          </>
+        ) : null}
+
+        {screen === 'security' ? (
+          <>
+            <Text style={styles.eyebrow}>ACCOUNT SECURITY</Text>
+            <Text style={styles.heading}>Password</Text>
+            <Text style={styles.label}>Current password</Text>
+            <TextInput
+              autoCapitalize="none"
+              secureTextEntry
+              onChangeText={setCurrentPassword}
+              style={styles.input}
+              value={currentPassword}
+            />
+            <Text style={styles.label}>New password</Text>
+            <TextInput
+              autoCapitalize="none"
+              secureTextEntry
+              onChangeText={setNewPassword}
+              style={styles.input}
+              value={newPassword}
+            />
+            <ActionButton
+              title={changingPassword || 'Change password'}
+              onPress={() => { void changePassword(); }}
+              disabled={Boolean(changingPassword) || !currentPassword || newPassword.length < 8}
+            />
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Two-factor authentication</Text>
+              <Text style={styles.bodyText}>
+                Two-factor setup and verification are available during sign-in. Full 2FA management is available in the web app.
+              </Text>
+            </View>
           </>
         ) : null}
 
@@ -1881,7 +2057,10 @@ const styles = StyleSheet.create({
   storageWarning: { padding: 12, borderRadius: 10, backgroundColor: '#fffaeb', color: '#b54708', fontSize: 13, lineHeight: 19 },
   notice: { color: '#b54708', fontSize: 13, lineHeight: 19 },
   draftStatus: { color: '#b54708', fontSize: 11, fontWeight: '800' },
+  formField: { gap: 6 },
+  label: { color: '#344054', fontSize: 13, fontWeight: '700' },
   input: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: '#d0d5dd', backgroundColor: '#fff', color: '#101828', fontSize: 14 },
+  textArea: { minHeight: 110, textAlignVertical: 'top' },
   multilineInput: { minHeight: 120, textAlignVertical: 'top' },
   newBadge: { color: brand, fontSize: 10, fontWeight: '800' },
   lessonRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 10, backgroundColor: '#fff' },
