@@ -173,6 +173,7 @@ type Screen =
   | 'security'
   | 'create-course'
   | 'ai'
+  | 'school'
   | 'courses'
   | 'announcements'
   | 'course'
@@ -290,6 +291,8 @@ export default function LearningHub({
   const [aiMessage, setAiMessage] = useState('');
   const [aiResponse, setAiResponse] = useState('');
   const [generatingAi, setGeneratingAi] = useState(false);
+  const [schoolOverview, setSchoolOverview] = useState<Record<string, unknown> | null>(null);
+  const [schoolLoading, setSchoolLoading] = useState(false);
   const [activeCourse, setActiveCourse] = useState<Course | null>(null);
   const [courseHasAccess, setCourseHasAccess] = useState(false);
   const [completedLessons, setCompletedLessons] = useState<string[]>([]);
@@ -1005,6 +1008,22 @@ export default function LearningHub({
     }
   };
 
+  const openSchool = async () => {
+    setScreen('school');
+    setSchoolLoading(true);
+    setError('');
+    try {
+      const response = await apiRequest<Record<string, unknown>>('/school/overview', { token });
+      setSchoolOverview(response);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to load school overview.');
+    } finally {
+      setSchoolLoading(false);
+    }
+  };
+
   const loadSchedule = async () => {
     if (!activeCourse) return;
     setLoadingSchedule(true);
@@ -1415,7 +1434,7 @@ export default function LearningHub({
 
   const isMainScreen = screen === 'home' || screen === 'admin' || screen === 'admin-users'
     || screen === 'profile' || screen === 'security' || screen === 'create-course'
-    || screen === 'ai' || screen === 'courses' || screen === 'announcements';
+    || screen === 'ai' || screen === 'school' || screen === 'courses' || screen === 'announcements';
   const assignmentDraft = activeAssignment
     ? offlineDrafts.find((draft) => draft.id === `assignment:${activeAssignment._id}`)
     : undefined;
@@ -1492,6 +1511,9 @@ export default function LearningHub({
             ? navButton('Create', 'create-course')
             : null}
           {navButton('AI', 'ai')}
+          <Pressable accessibilityRole="button" onPress={() => { void openSchool(); }} style={styles.navButton}>
+            <Text style={styles.navButtonText}>School</Text>
+          </Pressable>
           {navButton('Courses', 'courses')}
           {navButton('Announcements', 'announcements')}
         </View>
@@ -1804,6 +1826,29 @@ export default function LearningHub({
                 <Text style={styles.cardTitle}>Response</Text>
                 <Text style={styles.bodyText}>{aiResponse}</Text>
               </View>
+            ) : null}
+          </>
+        ) : null}
+
+        {screen === 'school' ? (
+          <>
+            <Text style={styles.eyebrow}>SCHOOL WORKSPACE</Text>
+            <Text style={styles.heading}>School overview</Text>
+            {schoolLoading ? <ActivityIndicator color={brand} /> : null}
+            {schoolOverview ? (
+              <View style={styles.card}>
+                {Object.entries(schoolOverview).map(([key, value]) => (
+                  <View key={key}>
+                    <Text style={styles.cardTitle}>{key}</Text>
+                    <Text style={styles.bodyText}>
+                      {typeof value === 'object' ? JSON.stringify(value) : String(value ?? '—')}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ) : null}
+            {!schoolLoading && !schoolOverview && !error ? (
+              <Text style={styles.emptyText}>School data is unavailable.</Text>
             ) : null}
           </>
         ) : null}
