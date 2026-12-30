@@ -470,6 +470,8 @@ export default function LearningHub({
   const [courseEditAccessType, setCourseEditAccessType] = useState('free');
   const [courseEditPrice, setCourseEditPrice] = useState('0');
   const [courseEditSubscriptionDays, setCourseEditSubscriptionDays] = useState('30');
+  const [resourceTitle, setResourceTitle] = useState('');
+  const [resourceUrl, setResourceUrl] = useState('');
   const [lessonVideoUrl, setLessonVideoUrl] = useState('');
   const [lessonDuration, setLessonDuration] = useState('1');
   const [lessonObjectives, setLessonObjectives] = useState('');
@@ -2314,6 +2316,33 @@ export default function LearningHub({
       }
     } catch (requestError) {
       setError(requestError instanceof Error ? requestError.message : 'Unable to load course resources');
+    } finally {
+      setLoadingSection(false);
+    }
+  };
+
+  const createCourseResource = async () => {
+    if (!activeCourse) return;
+    setLoadingSection(true);
+    setError('');
+    try {
+      await apiRequest('/learning-tools/resources', {
+        token,
+        method: 'POST',
+        body: {
+          courseId: activeCourse._id,
+          title: resourceTitle,
+          url: resourceUrl,
+        },
+      });
+      setResourceTitle('');
+      setResourceUrl('');
+      setNotice('Course resource added.');
+      await loadResources();
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to create course resource.');
     } finally {
       setLoadingSection(false);
     }
@@ -4267,6 +4296,30 @@ export default function LearningHub({
             <ActionButton title="Back to course" onPress={() => setScreen('course')} secondary />
             <Text style={styles.eyebrow}>COURSE MATERIALS</Text>
             <Text style={styles.heading}>Resources</Text>
+            {!isStudent ? (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Add resource</Text>
+                <Text style={styles.label}>Title</Text>
+                <TextInput
+                  onChangeText={setResourceTitle}
+                  style={styles.input}
+                  value={resourceTitle}
+                />
+                <Text style={styles.label}>Web URL</Text>
+                <TextInput
+                  autoCapitalize="none"
+                  keyboardType="url"
+                  onChangeText={setResourceUrl}
+                  style={styles.input}
+                  value={resourceUrl}
+                />
+                <ActionButton
+                  title="Add resource"
+                  onPress={() => { void createCourseResource(); }}
+                  disabled={!resourceTitle.trim() || !resourceUrl.trim()}
+                />
+              </View>
+            ) : null}
             {loadingSection ? <ActivityIndicator color={brand} /> : null}
             {resources.map((resource) => {
               const downloaded = offlineFiles[resource._id];
