@@ -1418,6 +1418,35 @@ export default function LearningHub({
     }
   };
 
+  const updateCourseLesson = async (lesson: Lesson) => {
+    if (!activeCourse) return;
+    setLoadingSection(true);
+    setError('');
+    try {
+      const response = await apiRequest<{ lesson: Lesson }>(
+        `/courses/${activeCourse._id}/lessons/${lesson._id}`,
+        {
+          token,
+          method: 'PUT',
+          body: lesson,
+        },
+      );
+      setActiveCourse((course) => course ? {
+        ...course,
+        lessons: (course.lessons || []).map((item) => item._id === lesson._id
+          ? response.lesson
+          : item),
+      } : course);
+      setNotice('Lesson updated.');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to update lesson.');
+    } finally {
+      setLoadingSection(false);
+    }
+  };
+
   const enrollInCourse = async () => {
     if (!activeCourse) return;
     setStartingPayment(true);
@@ -3865,6 +3894,18 @@ export default function LearningHub({
                                   disabled={loadingSection}
                                 >
                                   <Text style={styles.errorText}>Delete</Text>
+                                </Pressable>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  onPress={() => {
+                                    const title = lesson.title === 'New lesson'
+                                      ? 'Lesson'
+                                      : `${lesson.title} (edited)`;
+                                    void updateCourseLesson({ ...lesson, title });
+                                  }}
+                                  disabled={loadingSection}
+                                >
+                                  <Text style={styles.linkText}>Edit title</Text>
                                 </Pressable>
                               </View>
                             ) : null}
