@@ -358,6 +358,9 @@ export default function LearningHub({
   const [announcementTitle, setAnnouncementTitle] = useState('');
   const [announcementBody, setAnnouncementBody] = useState('');
   const [announcementSaving, setAnnouncementSaving] = useState(false);
+  const [twoFactorMethods, setTwoFactorMethods] = useState<string[]>([]);
+  const [twoFactorRequired, setTwoFactorRequired] = useState(false);
+  const [loadingTwoFactor, setLoadingTwoFactor] = useState(false);
   const [brandingPrimary, setBrandingPrimary] = useState('#3157d5');
   const [activeCourse, setActiveCourse] = useState<Course | null>(null);
   const [courseHasAccess, setCourseHasAccess] = useState(false);
@@ -851,6 +854,26 @@ export default function LearningHub({
       ]),
     ));
     setScreen('profile');
+  };
+
+  const openSecurity = async () => {
+    setScreen('security');
+    setLoadingTwoFactor(true);
+    setError('');
+    try {
+      const response = await apiRequest<{
+        methods: string[];
+        required: boolean;
+      }>('/auth/2fa/status', { token });
+      setTwoFactorMethods(response.methods);
+      setTwoFactorRequired(response.required);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to load security settings.');
+    } finally {
+      setLoadingTwoFactor(false);
+    }
   };
 
   const saveProfile = async () => {
@@ -1768,7 +1791,9 @@ export default function LearningHub({
           <Pressable accessibilityRole="button" onPress={openProfile} style={styles.navButton}>
             <Text style={styles.navButtonText}>Profile</Text>
           </Pressable>
-          {navButton('Security', 'security')}
+          <Pressable accessibilityRole="button" onPress={() => { void openSecurity(); }} style={styles.navButton}>
+            <Text style={styles.navButtonText}>Security</Text>
+          </Pressable>
           {user.role === 'admin' || user.role === 'superadmin'
             ? navButton('Admin', 'admin')
             : null}
@@ -2014,9 +2039,19 @@ export default function LearningHub({
             />
             <View style={styles.card}>
               <Text style={styles.cardTitle}>Two-factor authentication</Text>
-              <Text style={styles.bodyText}>
-                Two-factor setup and verification are available during sign-in. Full 2FA management is available in the web app.
-              </Text>
+              {loadingTwoFactor ? <ActivityIndicator color={brand} /> : (
+                <>
+                  <Text style={styles.bodyText}>
+                    Status: {twoFactorMethods.length ? twoFactorMethods.join(', ') : 'Not configured'}
+                  </Text>
+                  <Text style={styles.muted}>
+                    {twoFactorRequired ? 'Required for this account role.' : 'Optional for this account role.'}
+                  </Text>
+                  <Text style={styles.muted}>
+                    Add or remove 2FA methods through account security in the web app. Sign-in verification is available here.
+                  </Text>
+                </>
+              )}
             </View>
           </>
         ) : null}
