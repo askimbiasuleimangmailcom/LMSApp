@@ -385,6 +385,7 @@ export default function LearningHub({
     values?: Record<string, unknown>;
   }>>([]);
   const [selectedCustomTableId, setSelectedCustomTableId] = useState('');
+  const [customTableRowValues, setCustomTableRowValues] = useState('');
   const [sheetCells, setSheetCells] = useState<Record<string, { v?: unknown; f?: string }>>({});
   const [cellAddress, setCellAddress] = useState('row:0:0');
   const [cellValue, setCellValue] = useState('');
@@ -2231,6 +2232,34 @@ export default function LearningHub({
     }
   };
 
+  const createCustomTableRow = async () => {
+    if (!selectedCustomTableId) return;
+    setSchoolRecordsLoading(true);
+    setError('');
+    try {
+      let values: Record<string, unknown>;
+      try {
+        values = JSON.parse(customTableRowValues || '{}') as Record<string, unknown>;
+      } catch {
+        throw new Error('Enter custom table row values as valid JSON.');
+      }
+      await apiRequest(`/school/custom-tables/${selectedCustomTableId}/rows`, {
+        token,
+        method: 'POST',
+        body: { values },
+      });
+      setCustomTableRowValues('');
+      setNotice('Custom table row created.');
+      await loadCustomTableRows(selectedCustomTableId);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to create custom table row.');
+    } finally {
+      setSchoolRecordsLoading(false);
+    }
+  };
+
   const loadSchoolAudit = async () => {
     setSchoolRecordsLoading(true);
     setError('');
@@ -3997,6 +4026,26 @@ export default function LearningHub({
                       </Text>
                     </View>
                   ))}
+                  {selectedCustomTableId ? (
+                    <View style={styles.card}>
+                      <Text style={styles.cardTitle}>Add row</Text>
+                      <Text style={styles.label}>Values JSON</Text>
+                      <TextInput
+                        autoCapitalize="none"
+                        multiline
+                        numberOfLines={5}
+                        onChangeText={setCustomTableRowValues}
+                        placeholder='{"column_1":"Value"}'
+                        style={[styles.input, styles.textArea]}
+                        value={customTableRowValues}
+                      />
+                      <ActionButton
+                        title="Create row"
+                        onPress={() => { void createCustomTableRow(); }}
+                        disabled={!customTableRowValues.trim()}
+                      />
+                    </View>
+                  ) : null}
                 </View>
                 <View style={styles.card}>
                   <View style={styles.sectionHeading}>
