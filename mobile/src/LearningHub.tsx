@@ -321,6 +321,9 @@ export default function LearningHub({
   const [selectedSheetId, setSelectedSheetId] = useState('');
   const [cellAddress, setCellAddress] = useState('row:0:0');
   const [cellValue, setCellValue] = useState('');
+  const [schoolRecords, setSchoolRecords] = useState<Array<Record<string, unknown>>>([]);
+  const [schoolRecordsType, setSchoolRecordsType] = useState<'attendance' | 'fees' | 'results'>('attendance');
+  const [schoolRecordsLoading, setSchoolRecordsLoading] = useState(false);
   const [brandingPrimary, setBrandingPrimary] = useState('#3157d5');
   const [activeCourse, setActiveCourse] = useState<Course | null>(null);
   const [courseHasAccess, setCourseHasAccess] = useState(false);
@@ -1125,6 +1128,23 @@ export default function LearningHub({
         : 'Unable to load workbook.');
     } finally {
       setWorkbooksLoading(false);
+    }
+  };
+
+  const loadSchoolRecords = async (type: 'attendance' | 'fees' | 'results') => {
+    setSchoolRecordsType(type);
+    setSchoolRecordsLoading(true);
+    setError('');
+    try {
+      const response = await apiRequest<Record<string, unknown>>(`/school/${type}`, { token });
+      const records = response[type];
+      setSchoolRecords(Array.isArray(records) ? records as Array<Record<string, unknown>> : []);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to load school records.');
+    } finally {
+      setSchoolRecordsLoading(false);
     }
   };
 
@@ -2004,6 +2024,38 @@ export default function LearningHub({
                   </View>
                 ) : null}
               </>
+            ) : null}
+            <View style={styles.switcher}>
+              {(['attendance', 'fees', 'results'] as const).map((type) => (
+                <ActionButton
+                  key={type}
+                  title={type}
+                  onPress={() => { void loadSchoolRecords(type); }}
+                  secondary={schoolRecordsType !== type}
+                />
+              ))}
+            </View>
+            {schoolRecordsLoading ? <ActivityIndicator color={brand} /> : null}
+            {schoolRecords.map((record, index) => {
+              const student = record.student as { firstName?: string; lastName?: string } | undefined;
+              const label = student
+                ? [student.firstName, student.lastName].filter(Boolean).join(' ')
+                : String(record._id || `Record ${index + 1}`);
+              return (
+                <View key={String(record._id || index)} style={styles.card}>
+                  <Text style={styles.cardTitle}>{label}</Text>
+                  <Text style={styles.bodyText}>
+                    {Object.entries(record)
+                      .filter(([key]) => !['_id', 'student', 'class', 'createdAt', 'updatedAt'].includes(key))
+                      .slice(0, 5)
+                      .map(([key, value]) => `${key}: ${String(value ?? '—')}`)
+                      .join('\n')}
+                  </Text>
+                </View>
+              );
+            })}
+            {!schoolRecordsLoading && schoolRecordsType && !schoolRecords.length ? (
+              <Text style={styles.emptyText}>No {schoolRecordsType} records are available.</Text>
             ) : null}
             {!schoolLoading && !schoolOverview && !error ? (
               <Text style={styles.emptyText}>School data is unavailable.</Text>
