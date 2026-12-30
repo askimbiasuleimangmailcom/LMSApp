@@ -407,6 +407,14 @@ export default function LearningHub({
     details?: string;
     createdAt?: string;
   }>>([]);
+  const [adminAuditEntries, setAdminAuditEntries] = useState<Array<{
+    _id: string;
+    action?: string;
+    actorName?: string;
+    entityName?: string;
+    details?: string;
+    createdAt?: string;
+  }>>([]);
   const [announcementTitle, setAnnouncementTitle] = useState('');
   const [announcementBody, setAnnouncementBody] = useState('');
   const [announcementSaving, setAnnouncementSaving] = useState(false);
@@ -1675,6 +1683,30 @@ export default function LearningHub({
     }
   };
 
+  const loadAdminAudit = async () => {
+    setLoadingAdminMetrics(true);
+    setError('');
+    try {
+      const response = await apiRequest<{
+        logs: Array<{
+          _id: string;
+          action?: string;
+          actorName?: string;
+          entityName?: string;
+          details?: string;
+          createdAt?: string;
+        }>;
+      }>('/admin/audit-logs?page=1&limit=100', { token });
+      setAdminAuditEntries(response.logs);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to load admin audit history.');
+    } finally {
+      setLoadingAdminMetrics(false);
+    }
+  };
+
   const saveWorkbookCell = async () => {
     if (!selectedWorkbook || !selectedSheetId) return;
     setWorkbooksLoading(true);
@@ -2311,6 +2343,25 @@ export default function LearningHub({
                 <View style={styles.card}>
                   <Text style={styles.cardTitle}>Enrollments</Text>
                   <Text style={styles.bodyText}>{adminMetrics.enrollments.total} total</Text>
+                </View>
+                <View style={styles.card}>
+                  <View style={styles.sectionHeading}>
+                    <Text style={styles.cardTitle}>Admin audit history</Text>
+                    <Pressable accessibilityRole="button" onPress={() => { void loadAdminAudit(); }}>
+                      <Text style={styles.linkText}>Load</Text>
+                    </Pressable>
+                  </View>
+                  {adminAuditEntries.map((entry) => (
+                    <View key={entry._id} style={styles.card}>
+                      <Text style={styles.cardTitle}>{entry.action || 'Audit event'}</Text>
+                      <Text style={styles.muted}>
+                        {[entry.actorName, entry.entityName].filter(Boolean).join(' · ')}
+                      </Text>
+                      {entry.details ? <Text style={styles.bodyText}>{entry.details}</Text> : null}
+                      {entry.createdAt ? <Text style={styles.muted}>{formatDate(entry.createdAt)}</Text> : null}
+                    </View>
+                  ))}
+                  {!adminAuditEntries.length ? <Text style={styles.muted}>Load recent admin audit events.</Text> : null}
                 </View>
               </>
             ) : null}
