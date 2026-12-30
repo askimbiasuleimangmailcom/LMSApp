@@ -2922,6 +2922,25 @@ export default function LearningHub({
       : null);
   };
 
+  const deleteDiscussionPost = async (postId: string) => {
+    setLoadingSection(true);
+    setError('');
+    try {
+      await apiRequest(`/learning-tools/discussions/${postId}`, {
+        token,
+        method: 'DELETE',
+      });
+      setDiscussionPosts((posts) => posts.filter((post) => post._id !== postId));
+      setNotice('Discussion post deleted.');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to delete discussion post.');
+    } finally {
+      setLoadingSection(false);
+    }
+  };
+
   return (
     <View style={styles.page}>
       <View style={[styles.header, { borderTopColor: brandingPrimary, borderTopWidth: 3 }]}>
@@ -4833,6 +4852,14 @@ export default function LearningHub({
                 {!post.deletedAt && !post.parent ? (
                   <Pressable onPress={() => setReplyTarget(post)}>
                     <Text style={styles.linkText}>Reply</Text>
+                  </Pressable>
+                ) : null}
+                {!isStudent || post.author?.name === user.name ? (
+                  <Pressable
+                    onPress={() => { void deleteDiscussionPost(post._id); }}
+                    disabled={loadingSection}
+                  >
+                    <Text style={styles.errorText}>Delete post</Text>
                   </Pressable>
                 ) : null}
               </View>
