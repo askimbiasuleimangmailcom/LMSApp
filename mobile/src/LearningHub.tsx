@@ -1366,6 +1366,26 @@ export default function LearningHub({
 
   const saveManagedCourse = async () => {
     if (!activeCourse) return;
+    const priceKes = Number(courseEditPrice);
+    const subscriptionDays = Number(courseEditSubscriptionDays);
+    if (!courseEditTitle.trim()) {
+      setError('Enter a course title.');
+      return;
+    }
+    if (
+      courseEditAccessType !== 'free'
+      && (!Number.isInteger(priceKes) || priceKes < 1)
+    ) {
+      setError('Enter a whole-number price greater than 0 KES.');
+      return;
+    }
+    if (
+      courseEditAccessType === 'subscription'
+      && (!Number.isInteger(subscriptionDays) || subscriptionDays < 1 || subscriptionDays > 3650)
+    ) {
+      setError('Set a subscription term between 1 and 3,650 days.');
+      return;
+    }
     setLoadingSection(true);
     setError('');
     try {
@@ -1377,8 +1397,8 @@ export default function LearningHub({
           description: courseEditDescription,
           status: courseEditStatus,
           accessType: courseEditAccessType,
-          priceKes: Number(courseEditPrice),
-          subscriptionDays: Number(courseEditSubscriptionDays),
+          priceKes,
+          subscriptionDays,
         },
       });
       setActiveCourse(response.course);
