@@ -1331,6 +1331,41 @@ export default function LearningHub({
     }
   };
 
+  const createCourseLesson = async () => {
+    if (!activeCourse) return;
+    setLoadingSection(true);
+    setError('');
+    try {
+      const response = await apiRequest<{ lesson: Lesson }>(
+        `/courses/${activeCourse._id}/lessons`,
+        {
+          token,
+          method: 'POST',
+          body: {
+            title: 'New lesson',
+            content: '',
+            duration: 1,
+            chapterTitle: '',
+            subchapterTitle: '',
+            objectives: [],
+            keyTakeaways: [],
+          },
+        },
+      );
+      setActiveCourse((course) => course ? {
+        ...course,
+        lessons: [...(course.lessons || []), response.lesson],
+      } : course);
+      setNotice('Lesson added.');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to add lesson.');
+    } finally {
+      setLoadingSection(false);
+    }
+  };
+
   const enrollInCourse = async () => {
     if (!activeCourse) return;
     setStartingPayment(true);
@@ -3665,11 +3700,19 @@ export default function LearningHub({
                       </>
                     ) : null}
                     {!isStudent ? (
-                      <ActionButton
-                        title="Delete course"
-                        onPress={() => { void deleteManagedCourse(activeCourse._id); }}
-                        secondary
-                      />
+                      <>
+                        <ActionButton
+                          title="Add lesson"
+                          onPress={() => { void createCourseLesson(); }}
+                          disabled={loadingSection}
+                          secondary
+                        />
+                        <ActionButton
+                          title="Delete course"
+                          onPress={() => { void deleteManagedCourse(activeCourse._id); }}
+                          secondary
+                        />
+                      </>
                     ) : null}
                     {!courseHasAccess ? (
                       <>
