@@ -51,6 +51,7 @@ type Lesson = {
   title: string;
   content: string;
   duration: number;
+  videoUrl?: string;
   chapterTitle: string;
   subchapterTitle: string;
 };
@@ -463,6 +464,8 @@ export default function LearningHub({
   const [courseEditTitle, setCourseEditTitle] = useState('');
   const [courseEditDescription, setCourseEditDescription] = useState('');
   const [courseEditStatus, setCourseEditStatus] = useState('published');
+  const [lessonVideoUrl, setLessonVideoUrl] = useState('');
+  const [lessonDuration, setLessonDuration] = useState('1');
   const [twoFactorMethods, setTwoFactorMethods] = useState<string[]>([]);
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const [twoFactorSetupRequired, setTwoFactorSetupRequired] = useState(false);
@@ -1492,6 +1495,8 @@ export default function LearningHub({
   const editCourseLesson = (lesson: Lesson) => {
     setLessonEditTitle(lesson.title);
     setLessonEditText(lesson.content || '');
+    setLessonVideoUrl(lesson.videoUrl || '');
+    setLessonDuration(String(lesson.duration || 1));
   };
 
   const saveCourseLessonEdit = async () => {
@@ -1500,6 +1505,8 @@ export default function LearningHub({
       ...selectedLesson,
       title: lessonEditTitle,
       content: lessonEditText,
+      videoUrl: lessonVideoUrl,
+      duration: Number(lessonDuration) || 1,
     });
   };
 
@@ -4104,6 +4111,21 @@ export default function LearningHub({
                                   onFocus={() => editCourseLesson(selectedLesson)}
                                   style={[styles.input, styles.textArea]}
                                   value={lessonEditText || selectedLesson.content || ''}
+                                />
+                                <Text style={styles.label}>Video URL</Text>
+                                <TextInput
+                                  autoCapitalize="none"
+                                  keyboardType="url"
+                                  onChangeText={setLessonVideoUrl}
+                                  style={styles.input}
+                                  value={lessonVideoUrl}
+                                />
+                                <Text style={styles.label}>Duration (minutes)</Text>
+                                <TextInput
+                                  keyboardType="number-pad"
+                                  onChangeText={setLessonDuration}
+                                  style={styles.input}
+                                  value={lessonDuration}
                                 />
                                 <View style={styles.switcher}>
                                   {['<p>', '<strong>', '<ul><li>', '<br/>'].map((markup) => (
