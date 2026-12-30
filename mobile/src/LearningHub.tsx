@@ -2593,6 +2593,25 @@ export default function LearningHub({
     }
   };
 
+  const deleteCourseAssignment = async (assignmentId: string) => {
+    setLoadingSection(true);
+    setError('');
+    try {
+      await apiRequest(`/learning-tools/assignments/${assignmentId}`, {
+        token,
+        method: 'DELETE',
+      });
+      setAssignments((current) => current.filter((assignment) => assignment._id !== assignmentId));
+      setNotice('Assignment deleted.');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to delete assignment.');
+    } finally {
+      setLoadingSection(false);
+    }
+  };
+
   const openAssignment = async (assignment: Assignment) => {
     setActiveAssignment(assignment);
     setAssignmentText(assignment.submission?.text || '');
@@ -4573,6 +4592,13 @@ export default function LearningHub({
                   ) : null}
                   {draft ? <Text style={styles.draftStatus}>{draft.status.toUpperCase()}{draft.lastError ? ` · ${draft.lastError}` : ''}</Text> : null}
                   <ActionButton title="View assignment" onPress={() => { void openAssignment(assignment); }} />
+                  {!isStudent ? (
+                    <ActionButton
+                      title="Delete assignment"
+                      onPress={() => { void deleteCourseAssignment(assignment._id); }}
+                      secondary
+                    />
+                  ) : null}
                 </View>
               );
             })}
