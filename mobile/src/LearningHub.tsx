@@ -2688,9 +2688,14 @@ export default function LearningHub({
       setLoadingSection(true);
       try {
         const response = await apiRequest<{
-          submissions: AssignmentSubmissionRecord[];
-        }>(`/learning-tools/assignments/${assignment._id}/submissions`, { token });
-        setAssignmentSubmissions(response.submissions);
+          assignments: Array<{
+            _id: string;
+            submissions?: AssignmentSubmissionRecord[];
+          }>;
+        }>(`/learning-tools/assignments?courseId=${encodeURIComponent(activeCourse?._id || '')}`, { token });
+          setAssignmentSubmissions(
+            response.assignments.find((item) => item._id === assignment._id)?.submissions || [],
+          );
       } catch (requestError) {
         setError(requestError instanceof Error
           ? requestError.message
