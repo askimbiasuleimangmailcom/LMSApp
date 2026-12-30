@@ -373,6 +373,8 @@ export default function LearningHub({
     sheets?: Array<{ sheetId: string; name: string }>;
   } | null>(null);
   const [selectedSheetId, setSelectedSheetId] = useState('');
+  const [sheetPrompt, setSheetPrompt] = useState('');
+  const [sheetAiResponse, setSheetAiResponse] = useState('');
   const [sheetCells, setSheetCells] = useState<Record<string, { v?: unknown; f?: string }>>({});
   const [cellAddress, setCellAddress] = useState('row:0:0');
   const [cellValue, setCellValue] = useState('');
@@ -1916,6 +1918,35 @@ export default function LearningHub({
       setError(requestError instanceof Error
         ? requestError.message
         : 'Unable to load workbook.');
+    } finally {
+      setWorkbooksLoading(false);
+    }
+  };
+
+  const askWorkbookAssistant = async () => {
+    if (!selectedWorkbook) return;
+    setWorkbooksLoading(true);
+    setError('');
+    try {
+      const response = await apiRequest<{ message: string }>('/ai/kimbi', {
+        token,
+        method: 'POST',
+        body: {
+          prompt: sheetPrompt,
+          workbookId: selectedWorkbook._id,
+          context: {
+            sheetName: selectedWorkbook.sheets?.find((sheet) => sheet.sheetId === selectedSheetId)?.name || 'Sheet1',
+            selectedRange: cellAddress,
+            headers: [],
+            rows: [],
+          },
+        },
+      });
+      setSheetAiResponse(response.message);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to ask the workbook assistant.');
     } finally {
       setWorkbooksLoading(false);
     }
@@ -4085,6 +4116,26 @@ export default function LearningHub({
                   onPress={() => { void saveWorkbookCell(); }}
                   disabled={workbooksLoading || !selectedSheetId || !/^row:\d+:\d+$/.test(cellAddress)}
                 />
+                <Text style={styles.label}>Kimbi spreadsheet assistant</Text>
+                <TextInput
+                  multiline
+                  numberOfLines={4}
+                  onChangeText={setSheetPrompt}
+                  placeholder="Ask Kimbi to suggest spreadsheet actions..."
+                  style={[styles.input, styles.textArea]}
+                  value={sheetPrompt}
+                />
+                <ActionButton
+                  title="Ask Kimbi"
+                  onPress={() => { void askWorkbookAssistant(); }}
+                  disabled={workbooksLoading || !sheetPrompt.trim()}
+                />
+                {sheetAiResponse ? (
+                  <View style={styles.card}>
+                    <Text style={styles.cardTitle}>Kimbi</Text>
+                    <Text style={styles.bodyText}>{sheetAiResponse}</Text>
+                  </View>
+                ) : null}
                 <ActionButton
                   title="Back to workbook list"
                   onPress={() => setSelectedWorkbook(null)}
