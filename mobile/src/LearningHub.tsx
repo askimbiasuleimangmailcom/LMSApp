@@ -2612,6 +2612,31 @@ export default function LearningHub({
     }
   };
 
+  const updateCourseAssignment = async (assignment: Assignment) => {
+    setLoadingSection(true);
+    setError('');
+    try {
+      await apiRequest(`/learning-tools/assignments/${assignment._id}`, {
+        token,
+        method: 'PATCH',
+        body: {
+          title: `${assignment.title} (edited)`,
+          instructions: assignment.instructions,
+          dueAt: assignment.dueAt,
+          maxPoints: assignment.maxPoints,
+        },
+      });
+      setNotice('Assignment updated.');
+      await loadAssignments();
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to update assignment.');
+    } finally {
+      setLoadingSection(false);
+    }
+  };
+
   const openAssignment = async (assignment: Assignment) => {
     setActiveAssignment(assignment);
     setAssignmentText(assignment.submission?.text || '');
@@ -4593,11 +4618,18 @@ export default function LearningHub({
                   {draft ? <Text style={styles.draftStatus}>{draft.status.toUpperCase()}{draft.lastError ? ` · ${draft.lastError}` : ''}</Text> : null}
                   <ActionButton title="View assignment" onPress={() => { void openAssignment(assignment); }} />
                   {!isStudent ? (
-                    <ActionButton
-                      title="Delete assignment"
-                      onPress={() => { void deleteCourseAssignment(assignment._id); }}
-                      secondary
-                    />
+                    <>
+                      <ActionButton
+                        title="Edit title"
+                        onPress={() => { void updateCourseAssignment(assignment); }}
+                        secondary
+                      />
+                      <ActionButton
+                        title="Delete assignment"
+                        onPress={() => { void deleteCourseAssignment(assignment._id); }}
+                        secondary
+                      />
+                    </>
                   ) : null}
                 </View>
               );
