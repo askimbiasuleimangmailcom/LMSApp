@@ -181,6 +181,7 @@ type Screen =
   | 'home'
   | 'admin'
   | 'admin-users'
+  | 'permissions'
   | 'profile'
   | 'security'
   | 'create-course'
@@ -358,6 +359,14 @@ export default function LearningHub({
   const [announcementTitle, setAnnouncementTitle] = useState('');
   const [announcementBody, setAnnouncementBody] = useState('');
   const [announcementSaving, setAnnouncementSaving] = useState(false);
+  const [permissionCatalog, setPermissionCatalog] = useState<Array<{
+    key: string;
+    label: string;
+    roles: string[];
+  }>>([]);
+  const [rolePermissions, setRolePermissions] = useState<Record<string, Record<string, boolean>>>({});
+  const [permissionRole, setPermissionRole] = useState('student');
+  const [savingPermissions, setSavingPermissions] = useState(false);
   const [twoFactorMethods, setTwoFactorMethods] = useState<string[]>([]);
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const [twoFactorSetupRequired, setTwoFactorSetupRequired] = useState(false);
@@ -876,6 +885,49 @@ export default function LearningHub({
         : 'Unable to load security settings.');
     } finally {
       setLoadingTwoFactor(false);
+    }
+  };
+
+  const openPermissions = async () => {
+    setScreen('permissions');
+    setError('');
+    try {
+      const response = await apiRequest<{
+        catalog: Array<{ key: string; label: string; roles: string[] }>;
+        roles: Record<string, Record<string, boolean>>;
+      }>('/admin/permissions', { token });
+      setPermissionCatalog(response.catalog);
+      setRolePermissions(response.roles);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to load permissions.');
+    }
+  };
+
+  const saveRolePermissions = async () => {
+    setSavingPermissions(true);
+    setError('');
+    try {
+      const response = await apiRequest<{ permissions: Record<string, boolean> }>(
+        `/admin/permissions/roles/${permissionRole}`,
+        {
+          token,
+          method: 'PATCH',
+          body: { permissions: rolePermissions[permissionRole] },
+        },
+      );
+      setRolePermissions((current) => ({
+        ...current,
+        [permissionRole]: response.permissions,
+      }));
+      setNotice(`${permissionRole} permissions saved.`);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to save permissions.');
+    } finally {
+      setSavingPermissions(false);
     }
   };
 
@@ -1726,7 +1778,7 @@ export default function LearningHub({
   );
 
   const isMainScreen = screen === 'home' || screen === 'admin' || screen === 'admin-users'
-    || screen === 'profile' || screen === 'security' || screen === 'create-course'
+    || screen === 'permissions' || screen === 'profile' || screen === 'security' || screen === 'create-course'
     || screen === 'ai' || screen === 'school' || screen === 'spreadsheets'
     || screen === 'courses' || screen === 'announcements' || screen === 'create-announcement';
   const assignmentDraft = activeAssignment
@@ -1802,6 +1854,11 @@ export default function LearningHub({
             : null}
           {user.role === 'admin' || user.role === 'superadmin'
             ? navButton('Users', 'admin-users')
+            : null}
+          {user.role === 'superadmin'
+            ? <Pressable accessibilityRole="button" onPress={() => { void openPermissions(); }} style={styles.navButton}>
+                <Text style={styles.navButtonText}>Permissions</Text>
+              </Pressable>
             : null}
           {user.role === 'instructor' || user.role === 'admin' || user.role === 'superadmin'
             ? navButton('Create', 'create-course')
@@ -1953,6 +2010,55 @@ export default function LearningHub({
             {!loadingAdminUsers && !adminUsers.length && !error ? (
               <Text style={styles.emptyText}>No accounts are available.</Text>
             ) : null}
+          </>
+        ) : null}
+
+        {screen === 'permissions' ? (
+          <>
+            <Text style={styles.eyebrow}>ACCESS CONTROL</Text>
+            <Text style={styles.heading}>Role permissions</Text>
+            <View style={styles.switcher}>
+              {['student', 'instructor', 'admin', 'superadmin'].map((role) => (
+                <ActionButton
+                  key={role}
+                  title={role}
+                  onPress={() => setPermissionRole(role)}
+                  secondary={permissionRole !== role}
+                />
+              ))}
+            </View>
+            {permissionCatalog
+              .filter((permission) => permission.roles.includes(permissionRole))
+              .map((permission) => {
+                const enabled = rolePermissions[permissionRole]?.[permission.key] === true;
+                return (
+                  <View key={permission.key} style={styles.card}>
+                    <View style={styles.sectionHeading}>
+                      <Text style={styles.cardTitle}>{permission.label}</Text>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => setRolePermissions((current) => ({
+                          ...current,
+                          [permissionRole]: {
+                            ...(current[permissionRole] || {}),
+                            [permission.key]: !enabled,
+                          },
+                        }))}
+                      >
+                        <Text style={enabled ? styles.progressText : styles.linkText}>
+                          {enabled ? 'Enabled' : 'Disabled'}
+                        </Text>
+                      </Pressable>
+                    </View>
+                    <Text style={styles.muted}>{permission.key}</Text>
+                  </View>
+                );
+              })}
+            <ActionButton
+              title={savingPermissions ? 'Saving...' : 'Save role permissions'}
+              onPress={() => { void saveRolePermissions(); }}
+              disabled={savingPermissions}
+            />
           </>
         ) : null}
 
