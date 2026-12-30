@@ -129,6 +129,15 @@ type Assignment = {
   submission?: AssignmentSubmission | null;
 };
 
+type AssignmentSubmissionRecord = {
+  _id: string;
+  student?: { name?: string; email?: string };
+  textContent?: string;
+  points?: number;
+  feedback?: string;
+  gradedAt?: string | null;
+};
+
 type DiscussionPost = {
   _id: string;
   course: string;
@@ -481,6 +490,10 @@ export default function LearningHub({
   const [assignmentEditTitle, setAssignmentEditTitle] = useState('');
   const [assignmentEditInstructions, setAssignmentEditInstructions] = useState('');
   const [assignmentEditDueAt, setAssignmentEditDueAt] = useState('');
+  const [assignmentSubmissions, setAssignmentSubmissions] = useState<AssignmentSubmissionRecord[]>([]);
+  const [gradingSubmissionId, setGradingSubmissionId] = useState('');
+  const [gradePoints, setGradePoints] = useState('');
+  const [gradeFeedback, setGradeFeedback] = useState('');
   const [lessonVideoUrl, setLessonVideoUrl] = useState('');
   const [lessonDuration, setLessonDuration] = useState('1');
   const [lessonObjectives, setLessonObjectives] = useState('');
@@ -2615,6 +2628,31 @@ export default function LearningHub({
     }
   };
 
+  const gradeAssignmentSubmission = async (submissionId: string) => {
+    setLoadingSection(true);
+    setError('');
+    try {
+      await apiRequest(`/learning-tools/submissions/${submissionId}/grade`, {
+        token,
+        method: 'PATCH',
+        body: {
+          points: Number(gradePoints),
+          feedback: gradeFeedback,
+        },
+      });
+      setNotice('Submission graded.');
+      setGradingSubmissionId('');
+      setGradePoints('');
+      setGradeFeedback('');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to grade submission.');
+    } finally {
+      setLoadingSection(false);
+    }
+  };
+
   const updateCourseAssignment = async (assignment: Assignment) => {
     setLoadingSection(true);
     setError('');
@@ -2646,6 +2684,21 @@ export default function LearningHub({
     setAssignmentAttachment(null);
     setError('');
     setScreen('assignment');
+    if (!isStudent) {
+      setLoadingSection(true);
+      try {
+        const response = await apiRequest<{
+          submissions: AssignmentSubmissionRecord[];
+        }>(`/learning-tools/assignments/${assignment._id}/submissions`, { token });
+        setAssignmentSubmissions(response.submissions);
+      } catch (requestError) {
+        setError(requestError instanceof Error
+          ? requestError.message
+          : 'Unable to load assignment submissions.');
+      } finally {
+        setLoadingSection(false);
+      }
+    }
     if (!offlineStoreAvailable) return;
     try {
       const draft = await getOfflineDraft(user._id, `assignment:${assignment._id}`);
@@ -4061,7 +4114,59 @@ export default function LearningHub({
                   <Text style={styles.emptyText}>No courses are available.</Text>
                 ) : null}
               </>
-            ) : null}
+            ) : (
+              <>
+                {loadingSection ? <ActivityIndicator color={brand} /> : null}
+                {assignmentSubmissions.map((submission) => (
+                  <View key={submission._id} style={styles.card}>
+                    <Text style={styles.cardTitle}>{submission.student?.name || submission.student?.email || 'Student'}</Text>
+                    {submission.textContent ? <Text style={styles.bodyText}>{submission.textContent}</Text> : null}
+                    {submission.gradedAt ? (
+                      <Text style={styles.progressText}>
+                        Grade: {submission.points ?? 0}
+                      </Text>
+                    ) : null}
+                    {gradingSubmissionId === submission._id ? (
+                      <>
+                        <Text style={styles.label}>Points</Text>
+                        <TextInput
+                          keyboardType="number-pad"
+                          onChangeText={setGradePoints}
+                          style={styles.input}
+                          value={gradePoints}
+                        />
+                        <Text style={styles.label}>Feedback</Text>
+                        <TextInput
+                          multiline
+                          numberOfLines={4}
+                          onChangeText={setGradeFeedback}
+                          style={[styles.input, styles.textArea]}
+                          value={gradeFeedback}
+                        />
+                        <ActionButton
+                          title="Save grade"
+                          onPress={() => { void gradeAssignmentSubmission(submission._id); }}
+                          disabled={!gradePoints}
+                        />
+                      </>
+                    ) : (
+                      <ActionButton
+                        title="Grade submission"
+                        onPress={() => {
+                          setGradingSubmissionId(submission._id);
+                          setGradePoints(String(submission.points ?? ''));
+                          setGradeFeedback(submission.feedback || '');
+                        }}
+                        secondary
+                      />
+                    )}
+                  </View>
+                ))}
+                {!loadingSection && !assignmentSubmissions.length ? (
+                  <Text style={styles.emptyText}>No submissions are available.</Text>
+                ) : null}
+              </>
+            )}
             {isStudent && !catalogMode && !enrollments.length && !loadingHome && !error ? (
               <Text style={styles.emptyText}>You are not enrolled in any courses yet.</Text>
             ) : null}
