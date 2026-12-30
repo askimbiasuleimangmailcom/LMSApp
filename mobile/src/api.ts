@@ -1,3 +1,5 @@
+import * as FileSystem from 'expo-file-system/legacy';
+
 export class ApiError extends Error {
   status: number;
 
@@ -23,6 +25,8 @@ const getApiBaseUrl = () => {
   return /\/api$/i.test(configuredApiUrl) ? configuredApiUrl : `${configuredApiUrl}/api`;
 };
 
+export const getApiUrl = (endpoint: string) => `${getApiBaseUrl()}${endpoint}`;
+
 export const apiRequest = async <T,>(endpoint: string, options: RequestOptions = {}): Promise<T> => {
   const headers: Record<string, string> = {
     Accept: 'application/json',
@@ -30,7 +34,7 @@ export const apiRequest = async <T,>(endpoint: string, options: RequestOptions =
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
   if (options.token) headers.Authorization = `Bearer ${options.token}`;
 
-  const response = await fetch(`${getApiBaseUrl()}${endpoint}`, {
+  const response = await fetch(getApiUrl(endpoint), {
     method: options.method || 'GET',
     headers,
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -44,6 +48,36 @@ export const apiRequest = async <T,>(endpoint: string, options: RequestOptions =
   }
 
   if (!response.ok) {
+    const message = data && typeof data === 'object' && 'message' in data &&
+      typeof data.message === 'string'
+      ? data.message
+      : `The LMS API request failed (${response.status}).`;
+    throw new ApiError(message, response.status);
+  }
+  if (data === null) throw new Error('The LMS API returned an empty response.');
+  return data as T;
+};
+
+export const uploadLearningFile = async <T,>(
+  endpoint: string,
+  fileUri: string,
+  token: string,
+  parameters: Record<string, string>,
+): Promise<T> => {
+  const response = await FileSystem.uploadAsync(getApiUrl(endpoint), fileUri, {
+    uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+    httpMethod: 'POST',
+    fieldName: 'file',
+    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+    parameters,
+  });
+  let data: unknown;
+  try {
+    data = response.body ? JSON.parse(response.body) : null;
+  } catch {
+    throw new Error('The LMS API returned an invalid response.');
+  }
+  if (response.status < 200 || response.status >= 300) {
     const message = data && typeof data === 'object' && 'message' in data &&
       typeof data.message === 'string'
       ? data.message

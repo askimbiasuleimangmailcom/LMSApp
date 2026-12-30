@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const crypto = require('node:crypto');
 const Assignment = require('../models/Assignment');
 const AssignmentSubmission = require('../models/AssignmentSubmission');
 const Course = require('../models/Course');
@@ -10,6 +11,7 @@ const Enrollment = require('../models/Enrollment');
 const User = require('../models/User');
 const {
   createAssignment,
+  createDiscussionPost,
   createResource,
   deleteDiscussionPost,
   downloadResource,
@@ -401,6 +403,68 @@ test('students can remove their discussion topic while retaining its replies', a
   assert.equal(post.content, 'This discussion was removed by its author.');
 });
 
+test('discussion mutation IDs return the original post and reject changed payloads', async (t) => {
+  const originals = {
+    courseFindById: Course.findById,
+    enrollmentFindOne: Enrollment.findOne,
+    postFindOne: DiscussionPost.findOne,
+    postCreate: DiscussionPost.create,
+  };
+  const courseId = '0123456789abcdef01234567';
+  const authorId = '1123456789abcdef01234567';
+  const mutationId = '550e8400-e29b-41d4-a716-446655440000';
+  let savedPost = null;
+  let creates = 0;
+  Course.findById = () => ({
+    select: async () => ({
+      _id: courseId,
+      instructor: { toString: () => 'instructor-id' },
+      status: 'published',
+      accessType: 'free',
+    }),
+  });
+  Enrollment.findOne = async () => ({});
+  DiscussionPost.findOne = async () => savedPost;
+  DiscussionPost.create = async (input) => {
+    creates += 1;
+    savedPost = {
+      ...input,
+      _id: '2123456789abcdef01234567',
+      populate: async () => {},
+    };
+    return savedPost;
+  };
+  t.after(() => {
+    Course.findById = originals.courseFindById;
+    Enrollment.findOne = originals.enrollmentFindOne;
+    DiscussionPost.findOne = originals.postFindOne;
+    DiscussionPost.create = originals.postCreate;
+  });
+
+  const request = {
+    user: { _id: authorId, role: 'student' },
+    body: { courseId, content: 'Offline post', clientMutationId: mutationId },
+  };
+  const created = response();
+  await createDiscussionPost(request, created, (error) => { throw error; });
+  assert.equal(created.statusCode, 201);
+  assert.equal(creates, 1);
+
+  const replay = response();
+  await createDiscussionPost(request, replay, (error) => { throw error; });
+  assert.equal(replay.statusCode, 200);
+  assert.equal(replay.body.replayed, true);
+  assert.equal(creates, 1);
+
+  const conflict = response();
+  await createDiscussionPost({
+    ...request,
+    body: { ...request.body, content: 'Different post' },
+  }, conflict, (error) => { throw error; });
+  assert.equal(conflict.statusCode, 409);
+  assert.equal(creates, 1);
+});
+
 test('students cannot submit assignments after the due date', async (t) => {
   const previousAssignmentFindById = Assignment.findById;
   const previousCourseFindById = Course.findById;
@@ -437,6 +501,90 @@ test('students cannot submit assignments after the due date', async (t) => {
 
   assert.equal(res.statusCode, 409);
   assert.match(res.body.message, /deadline has passed/);
+});
+
+test('assignment submission mutation IDs replay successfully after the deadline', async (t) => {
+  const originals = {
+    assignmentFindById: Assignment.findById,
+    courseFindById: Course.findById,
+    enrollmentFindOne: Enrollment.findOne,
+    submissionFindOne: AssignmentSubmission.findOne,
+  };
+  const assignmentId = '0123456789abcdef01234567';
+  const courseId = '1123456789abcdef01234567';
+  const studentId = '2123456789abcdef01234567';
+  const mutationId = '550e8400-e29b-41d4-a716-446655440000';
+  const requestFingerprint = crypto.createHash('sha256')
+    .update('Already submitted')
+    .update('\0')
+    .digest('hex');
+  const existing = {
+    _id: '3123456789abcdef01234567',
+    assignment: assignmentId,
+    student: studentId,
+    clientMutationId: mutationId,
+    requestFingerprint,
+    text: 'Already submitted',
+    toObject() {
+      return { ...this };
+    },
+  };
+  Assignment.findById = async () => ({
+    _id: assignmentId,
+    course: courseId,
+    dueAt: new Date(Date.now() - 1000),
+  });
+  Course.findById = () => ({
+    select: async () => ({
+      _id: courseId,
+      instructor: { toString: () => 'instructor-id' },
+      status: 'published',
+      accessType: 'free',
+    }),
+  });
+  Enrollment.findOne = async () => ({});
+  AssignmentSubmission.findOne = async () => existing;
+  t.after(() => {
+    Assignment.findById = originals.assignmentFindById;
+    Course.findById = originals.courseFindById;
+    Enrollment.findOne = originals.enrollmentFindOne;
+    AssignmentSubmission.findOne = originals.submissionFindOne;
+  });
+
+  const res = response();
+  await submitAssignment({
+    user: { _id: studentId, role: 'student' },
+    params: { assignmentId },
+    body: { text: 'Already submitted', clientMutationId: mutationId },
+  }, res, (error) => { throw error; });
+  assert.equal(res.statusCode, 200);
+  assert.equal(res.body.replayed, true);
+  assert.equal(res.body.submission.requestFingerprint, undefined);
+
+  const changed = response();
+  await submitAssignment({
+    user: { _id: studentId, role: 'student' },
+    params: { assignmentId },
+    body: { text: 'Changed content', clientMutationId: mutationId },
+  }, changed, (error) => { throw error; });
+  assert.equal(changed.statusCode, 409);
+});
+
+test('offline sync idempotency indexes are partial and scoped to their author', () => {
+  const discussionIndex = DiscussionPost.schema.indexes().find(([keys]) => (
+    keys.author === 1 && keys.clientMutationId === 1
+  ));
+  const submissionIndex = AssignmentSubmission.schema.indexes().find(([keys]) => (
+    keys.student === 1 && keys.clientMutationId === 1
+  ));
+  assert.equal(discussionIndex[1].unique, true);
+  assert.deepEqual(discussionIndex[1].partialFilterExpression, {
+    clientMutationId: { $type: 'string' },
+  });
+  assert.equal(submissionIndex[1].unique, true);
+  assert.deepEqual(submissionIndex[1].partialFilterExpression, {
+    clientMutationId: { $type: 'string' },
+  });
 });
 
 test('password changes require the current password and matching confirmation', async (t) => {

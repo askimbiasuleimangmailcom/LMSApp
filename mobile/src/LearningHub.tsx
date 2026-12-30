@@ -1,0 +1,1770 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  ActivityIndicator,
+  AppState,
+  Linking,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
+import * as Crypto from 'expo-crypto';
+import * as DocumentPicker from 'expo-document-picker';
+import * as FileSystem from 'expo-file-system/legacy';
+import * as Network from 'expo-network';
+import * as SecureStore from 'expo-secure-store';
+import * as Sharing from 'expo-sharing';
+import { ApiError, apiRequest, getApiUrl } from './api';
+import {
+  cacheOfflineValue,
+  clearExpiredOfflineData,
+  clearOfflineContent,
+  clearOfflineCourseData,
+  createMutationId,
+  getOfflineDraft,
+  getOfflineDrafts,
+  getOfflineExpiry,
+  MAX_LEARNING_FILE_BYTES,
+  makeOfflineDirectory,
+  queueOfflineDraft,
+  readOfflineFile,
+  readOfflineValue,
+  removeOfflineDraft,
+  saveOfflineDraft,
+  saveOfflineFile,
+  type OfflineDraft,
+  type OfflineFile,
+} from './offlineStore';
+import { syncPendingDrafts } from './offlineSync';
+import type { AuthUser } from './types';
+
+type Lesson = {
+  _id: string;
+  title: string;
+  content: string;
+  duration: number;
+  chapterTitle: string;
+  subchapterTitle: string;
+};
+
+type Course = {
+  _id: string;
+  title: string;
+  description: string;
+  thumbnail: string;
+  instructor?: { name: string };
+  status: string;
+  accessType: string;
+  priceKes: number;
+  accessExpiresAt?: string | null;
+  lessonCount?: number;
+  lessons?: Lesson[];
+};
+
+type Enrollment = {
+  _id: string;
+  course: Course | null;
+  progress: number;
+  hasAccess: boolean;
+  accessExpiresAt?: string | null;
+};
+
+type Announcement = {
+  _id: string;
+  title: string;
+  body: string;
+  createdAt: string;
+  read: boolean;
+  author?: { name: string };
+};
+
+type ScheduleEvent = {
+  _id: string;
+  title: string;
+  description: string;
+  startsAt: string;
+  endsAt: string | null;
+  location: string;
+};
+
+type CourseResource = {
+  _id: string;
+  title: string;
+  description: string;
+  type: 'file' | 'link';
+  url: string;
+  downloadUrl: string;
+  file?: { originalName?: string };
+  course: string;
+};
+
+type AssignmentSubmission = {
+  _id: string;
+  text: string;
+  file?: { originalName?: string; storageKey?: string };
+  submittedAt?: string;
+  gradedAt?: string | null;
+  points?: number | null;
+  feedback?: string;
+};
+
+type Assignment = {
+  _id: string;
+  title: string;
+  instructions: string;
+  dueAt: string;
+  maxPoints: number;
+  submission?: AssignmentSubmission | null;
+};
+
+type DiscussionPost = {
+  _id: string;
+  course: string;
+  parent: string | { _id: string; content: string } | null;
+  content: string;
+  author?: { name: string; role: string };
+  deletedAt?: string | null;
+  createdAt: string;
+};
+
+type AdminMetrics = {
+  users: {
+    total: number;
+    active: number;
+    suspended: number;
+    byRole: Record<string, number>;
+  };
+  courses: {
+    total: number;
+    published: number;
+    archived: number;
+  };
+  enrollments: {
+    total: number;
+  };
+};
+
+type Screen =
+  | 'home'
+  | 'admin'
+  | 'courses'
+  | 'announcements'
+  | 'course'
+  | 'resources'
+  | 'assignments'
+  | 'assignment'
+  | 'discussions';
+
+type Props = {
+  user: AuthUser;
+  token: string;
+  offlineSession: boolean;
+  onSignOut: () => void;
+  onUserRefresh: (user: AuthUser) => void;
+};
+
+const brand = '#3157d5';
+const CACHE_COURSE_LIST_KEY = 'courses:my';
+const CACHE_MANAGED_COURSES_KEY = 'courses:managed:1';
+const CACHE_ANNOUNCEMENTS_KEY = 'announcements';
+const CACHE_ASSIGNMENTS_KEY = (courseId: string) => `assignments:${courseId}`;
+const CACHE_COURSE_KEY = (courseId: string) => `course:${courseId}`;
+const CACHE_DISCUSSIONS_KEY = (courseId: string) => `discussions:${courseId}`;
+const CACHE_PROGRESS_KEY = (courseId: string) => `progress:${courseId}`;
+const CACHE_RESOURCES_KEY = (courseId: string) => `resources:${courseId}`;
+const CACHE_SCHEDULE_KEY = (courseId: string) => `schedule:${courseId}`;
+
+const displayText = (html: string) => html
+  .replace(/<br\s*\/?>/gi, '\n')
+  .replace(/<\/(p|div|h[1-6]|li|ul|ol)>/gi, '\n')
+  .replace(/<[^>]*>/g, '')
+  .replace(/&nbsp;/gi, ' ')
+  .replace(/&amp;/gi, '&')
+  .replace(/&lt;/gi, '<')
+  .replace(/&gt;/gi, '>')
+  .replace(/&quot;/gi, '"')
+  .replace(/&#39;|&#x27;/gi, "'");
+
+const formatDate = (value: string) => {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? 'Date unavailable'
+    : new Intl.DateTimeFormat(undefined, {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(date);
+};
+
+function ActionButton({
+  title,
+  onPress,
+  secondary = false,
+  disabled = false,
+}: {
+  title: string;
+  onPress: () => void;
+  secondary?: boolean;
+  disabled?: boolean;
+}) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      disabled={disabled}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.button,
+        secondary && styles.secondaryButton,
+        (disabled || pressed) && styles.buttonDisabled,
+      ]}
+    >
+      <Text style={[styles.buttonText, secondary && styles.secondaryButtonText]}>{title}</Text>
+    </Pressable>
+  );
+}
+
+export default function LearningHub({
+  user,
+  token,
+  offlineSession,
+  onSignOut,
+  onUserRefresh,
+}: Props) {
+  const [screen, setScreen] = useState<Screen>('home');
+  const [returnScreen, setReturnScreen] = useState<Screen>('home');
+  const [enrollments, setEnrollments] = useState<Enrollment[]>([]);
+  const [managedCourses, setManagedCourses] = useState<Course[]>([]);
+  const [catalogCourses, setCatalogCourses] = useState<Course[]>([]);
+  const [catalogMode, setCatalogMode] = useState(false);
+  const [catalogPage, setCatalogPage] = useState(0);
+  const [catalogPages, setCatalogPages] = useState(1);
+  const [announcements, setAnnouncements] = useState<Announcement[]>([]);
+  const [adminMetrics, setAdminMetrics] = useState<AdminMetrics | null>(null);
+  const [loadingAdminMetrics, setLoadingAdminMetrics] = useState(false);
+  const [activeCourse, setActiveCourse] = useState<Course | null>(null);
+  const [courseHasAccess, setCourseHasAccess] = useState(false);
+  const [completedLessons, setCompletedLessons] = useState<string[]>([]);
+  const [progress, setProgress] = useState(0);
+  const [selectedLessonId, setSelectedLessonId] = useState('');
+  const [scheduleEvents, setScheduleEvents] = useState<ScheduleEvent[]>([]);
+  const [showSchedule, setShowSchedule] = useState(false);
+  const [loadingHome, setLoadingHome] = useState(true);
+  const [loadingCatalog, setLoadingCatalog] = useState(false);
+  const [loadingCourse, setLoadingCourse] = useState(false);
+  const [loadingSchedule, setLoadingSchedule] = useState(false);
+  const [loadingSection, setLoadingSection] = useState(false);
+  const [error, setError] = useState('');
+  const [reloadHome, setReloadHome] = useState(0);
+  const [offlineStoreReady, setOfflineStoreReady] = useState(false);
+  const [offlineStoreAvailable, setOfflineStoreAvailable] = useState(false);
+  const [offlineStoreError, setOfflineStoreError] = useState('');
+  const [offlineDrafts, setOfflineDrafts] = useState<OfflineDraft[]>([]);
+  const [resources, setResources] = useState<CourseResource[]>([]);
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [discussionPosts, setDiscussionPosts] = useState<DiscussionPost[]>([]);
+  const [activeAssignment, setActiveAssignment] = useState<Assignment | null>(null);
+  const [assignmentText, setAssignmentText] = useState('');
+  const [assignmentAttachment, setAssignmentAttachment] = useState<{
+    uri: string;
+    name: string;
+    type: string;
+    size: number;
+  } | null>(null);
+  const [discussionText, setDiscussionText] = useState('');
+  const [editingDiscussionDraftId, setEditingDiscussionDraftId] = useState('');
+  const [replyTarget, setReplyTarget] = useState<DiscussionPost | null>(null);
+  const [isOnline, setIsOnline] = useState(false);
+  const [isSyncing, setIsSyncing] = useState(false);
+  const [usingCachedData, setUsingCachedData] = useState(false);
+  const [syncRevision, setSyncRevision] = useState(0);
+  const [appActiveRevision, setAppActiveRevision] = useState(0);
+  const [downloadingResourceId, setDownloadingResourceId] = useState('');
+  const [offlineFiles, setOfflineFiles] = useState<Record<string, OfflineFile>>({});
+  const [uploadingAssignmentDraft, setUploadingAssignmentDraft] = useState(false);
+  const activeCourseIdRef = useRef('');
+
+  useEffect(() => {
+    activeCourseIdRef.current = activeCourse?._id || '';
+  }, [activeCourse?._id]);
+
+  const getCourseCacheExpiry = (courseId: string) => {
+    const enrollment = user.role === 'student'
+      ? enrollments.find((item) => item.course?._id === courseId)
+      : undefined;
+    return getOfflineExpiry(Date.now(), enrollment?.accessExpiresAt);
+  };
+
+  const clearCourseOfflineContent = async (courseId: string) => {
+    await clearOfflineCourseData(user._id, courseId);
+    if (activeCourseIdRef.current !== courseId) return;
+    setActiveCourse((current) => current?._id === courseId
+      ? { ...current, lessons: [] }
+      : current);
+    setCourseHasAccess(false);
+    setCompletedLessons([]);
+    setProgress(0);
+    setScheduleEvents([]);
+    setResources([]);
+    setAssignments([]);
+    setDiscussionPosts([]);
+    setActiveAssignment(null);
+    setOfflineFiles((current) => Object.fromEntries(
+      Object.entries(current).filter(([, file]) => file.courseId !== courseId),
+    ));
+  };
+
+  const fetchWithCache = async <T,>(
+    cacheKey: string,
+    courseId: string | null,
+    expiresAt: number,
+    request: () => Promise<T>,
+  ): Promise<{ value: T; fromCache: boolean }> => {
+    let value: T;
+    try {
+      value = await request();
+    } catch (requestError) {
+      if (requestError instanceof ApiError && requestError.status === 401) {
+        try {
+          await clearOfflineContent(user._id);
+        } finally {
+          onSignOut();
+        }
+        throw requestError;
+      }
+      if (requestError instanceof ApiError && requestError.status === 403) {
+        if (courseId) await clearCourseOfflineContent(courseId);
+        throw requestError;
+      }
+      if (
+        requestError instanceof ApiError &&
+        requestError.status >= 400 &&
+        requestError.status < 500 &&
+        requestError.status !== 429
+      ) {
+        throw requestError;
+      }
+      if (offlineStoreAvailable) {
+        const cached = await readOfflineValue<T>(user._id, cacheKey);
+        if (cached !== null) {
+          setUsingCachedData(true);
+          return { value: cached, fromCache: true };
+        }
+      }
+      throw requestError;
+    }
+
+    setUsingCachedData(false);
+    if (offlineStoreAvailable) {
+      try {
+        await cacheOfflineValue(user._id, cacheKey, courseId, value, expiresAt);
+      } catch (storeError) {
+        setOfflineStoreError(storeError instanceof Error
+          ? storeError.message
+          : 'Unable to save data for offline access.');
+      }
+    }
+    return { value, fromCache: false };
+  };
+
+  useEffect(() => {
+    let active = true;
+    const initializeOfflineStore = async () => {
+      try {
+        await clearExpiredOfflineData(user._id);
+        const storedDrafts = await getOfflineDrafts(user._id);
+        if (!active) return;
+        setOfflineDrafts(storedDrafts);
+        setOfflineStoreAvailable(true);
+        setOfflineStoreError('');
+      } catch (storeError) {
+        if (!active) return;
+        setOfflineStoreAvailable(false);
+        setOfflineStoreError(storeError instanceof Error
+          ? storeError.message
+          : 'Unable to initialize encrypted offline storage.');
+      } finally {
+        if (active) setOfflineStoreReady(true);
+      }
+    };
+    void initializeOfflineStore();
+    return () => { active = false; };
+  }, [user._id]);
+
+  useEffect(() => {
+    let active = true;
+    const updateNetworkState = (state: Network.NetworkState) => {
+      setIsOnline(Boolean(state.isConnected && state.isInternetReachable !== false));
+    };
+    const subscription = Network.addNetworkStateListener(updateNetworkState);
+    void Network.getNetworkStateAsync()
+      .then(updateNetworkState)
+      .catch((networkError) => {
+        if (active) setError(networkError instanceof Error
+          ? networkError.message
+          : 'Unable to determine the network state.');
+      });
+    return () => {
+      active = false;
+      subscription.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state === 'active') {
+        setAppActiveRevision((value) => value + 1);
+        setSyncRevision((value) => value + 1);
+      }
+    });
+    return () => subscription.remove();
+  }, []);
+
+  useEffect(() => {
+    if (!isOnline || !offlineStoreAvailable) return;
+    let active = true;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const synchronize = async () => {
+      setIsSyncing(true);
+      try {
+        const { sentCount, revokedCourseIds } = await syncPendingDrafts(user._id, token);
+        for (const courseId of revokedCourseIds) {
+          await clearCourseOfflineContent(courseId);
+        }
+        const storedDrafts = await getOfflineDrafts(user._id);
+        if (!active) return;
+        setOfflineDrafts(storedDrafts);
+        if (sentCount && activeCourse) {
+          if (screen === 'discussions') {
+            const result = await fetchWithCache(
+              CACHE_DISCUSSIONS_KEY(activeCourse._id),
+              activeCourse._id,
+              getCourseCacheExpiry(activeCourse._id),
+              () => apiRequest<{ posts: DiscussionPost[] }>(
+                `/learning-tools/discussions?courseId=${encodeURIComponent(activeCourse._id)}`,
+                { token },
+              ),
+            );
+            if (active) setDiscussionPosts(result.value.posts);
+          }
+          if (screen === 'assignments' || screen === 'assignment') {
+            const result = await fetchWithCache(
+              CACHE_ASSIGNMENTS_KEY(activeCourse._id),
+              activeCourse._id,
+              getCourseCacheExpiry(activeCourse._id),
+              () => apiRequest<{ assignments: Assignment[] }>(
+                `/learning-tools/assignments?courseId=${encodeURIComponent(activeCourse._id)}`,
+                { token },
+              ),
+            );
+            if (active) {
+              setAssignments(result.value.assignments);
+              if (activeAssignment) {
+                setActiveAssignment(
+                  result.value.assignments.find((item) => item._id === activeAssignment._id) || activeAssignment,
+                );
+              }
+            }
+          }
+        }
+        const nextRetry = storedDrafts
+          .filter((draft) => draft.status === 'pending')
+          .reduce((next, draft) => Math.min(next, draft.nextAttemptAt || Number.POSITIVE_INFINITY), Number.POSITIVE_INFINITY);
+        if (Number.isFinite(nextRetry)) {
+          retryTimer = setTimeout(
+            () => setSyncRevision((value) => value + 1),
+            Math.max(1000, nextRetry - Date.now()),
+          );
+        }
+      } catch (syncError) {
+        if (active) setError(syncError instanceof Error
+          ? syncError.message
+          : 'Unable to synchronize offline changes.');
+      } finally {
+        if (active) setIsSyncing(false);
+      }
+    };
+    void synchronize();
+    return () => {
+      active = false;
+      if (retryTimer) clearTimeout(retryTimer);
+    };
+  }, [activeAssignment?._id, activeCourse?._id, appActiveRevision, enrollments, isOnline, offlineStoreAvailable, screen, syncRevision, token, user._id]);
+
+  useEffect(() => {
+    if (!isOnline) return;
+    let active = true;
+    const verifySession = async () => {
+      try {
+        const response = await apiRequest<{ user: AuthUser }>('/auth/me', { token });
+        await SecureStore.setItemAsync('lms_cached_user', JSON.stringify(response.user));
+        await SecureStore.setItemAsync('lms_last_session_verification', String(Date.now()));
+        if (active) {
+          onUserRefresh(response.user);
+          setOfflineStoreError('');
+        }
+      } catch (sessionError) {
+        if (!active) return;
+        if (sessionError instanceof ApiError && sessionError.status === 401) {
+          await clearOfflineContent(user._id);
+          await SecureStore.deleteItemAsync('lms_cached_user');
+          await SecureStore.deleteItemAsync('lms_last_session_verification');
+          onSignOut();
+          return;
+        }
+        setOfflineStoreError(sessionError instanceof Error
+          ? sessionError.message
+          : 'Unable to revalidate the saved session.');
+      }
+    };
+    void verifySession();
+    return () => { active = false; };
+  }, [appActiveRevision, isOnline, token, user._id]);
+
+  useEffect(() => {
+    if (!offlineStoreReady) return;
+    let active = true;
+    const loadHome = async () => {
+      setLoadingHome(true);
+      setError('');
+      const courseRequest = user.role === 'student'
+        ? fetchWithCache(
+          CACHE_COURSE_LIST_KEY,
+          null,
+          getOfflineExpiry(),
+          async () => {
+            const response = await apiRequest<{ enrollments: Enrollment[] }>('/enrollments/my-courses', { token });
+            return {
+              enrollments: response.enrollments.map((enrollment) => {
+                if (!enrollment.course) return enrollment;
+                const lessonCount = enrollment.course.lessonCount ?? enrollment.course.lessons?.length;
+                return {
+                  ...enrollment,
+                  course: { ...enrollment.course, lessonCount, lessons: [] },
+                };
+              }),
+            };
+          },
+        )
+        : fetchWithCache(
+          CACHE_MANAGED_COURSES_KEY,
+          null,
+          getOfflineExpiry(),
+          () => apiRequest<{
+          courses: Course[];
+          pagination: { page: number; pages: number };
+          }>('/courses?page=1&limit=20', { token }),
+        );
+      const [courseResult, announcementsResult] = await Promise.allSettled([
+        courseRequest,
+        fetchWithCache(
+          CACHE_ANNOUNCEMENTS_KEY,
+          null,
+          getOfflineExpiry(),
+          () => apiRequest<{ announcements: Announcement[] }>('/announcements', { token }),
+        ),
+      ]);
+      if (!active) return;
+
+      const errors: string[] = [];
+      if (courseResult.status === 'fulfilled') {
+        if ('enrollments' in courseResult.value.value) {
+          setEnrollments(courseResult.value.value.enrollments);
+        } else {
+          setManagedCourses(courseResult.value.value.courses);
+          setCatalogPage(courseResult.value.value.pagination.page);
+          setCatalogPages(courseResult.value.value.pagination.pages);
+        }
+      } else {
+        errors.push(courseResult.reason instanceof Error
+          ? courseResult.reason.message
+          : 'Unable to load courses');
+      }
+
+      if (announcementsResult.status === 'fulfilled') {
+        setAnnouncements(announcementsResult.value.value.announcements);
+      } else {
+        errors.push(announcementsResult.reason instanceof Error
+          ? announcementsResult.reason.message
+          : 'Unable to load announcements');
+      }
+      setUsingCachedData(
+        (courseResult.status === 'fulfilled' && courseResult.value.fromCache) ||
+        (announcementsResult.status === 'fulfilled' && announcementsResult.value.fromCache),
+      );
+      setError(errors.join('\n'));
+      setLoadingHome(false);
+    };
+    void loadHome();
+    return () => { active = false; };
+  }, [offlineStoreAvailable, offlineStoreReady, reloadHome, token, user._id, user.role]);
+
+  useEffect(() => {
+    if (screen !== 'admin' || (user.role !== 'admin' && user.role !== 'superadmin')) return;
+    let active = true;
+    const loadAdminMetrics = async () => {
+      setLoadingAdminMetrics(true);
+      setError('');
+      try {
+        const metrics = await apiRequest<AdminMetrics>('/admin/metrics', { token });
+        if (active) setAdminMetrics(metrics);
+      } catch (requestError) {
+        if (active) {
+          setError(requestError instanceof Error
+            ? requestError.message
+            : 'Unable to load administration metrics.');
+        }
+      } finally {
+        if (active) setLoadingAdminMetrics(false);
+      }
+    };
+    void loadAdminMetrics();
+    return () => { active = false; };
+  }, [screen, token, user.role]);
+
+  const loadCatalog = async (page: number, append: boolean) => {
+    setLoadingCatalog(true);
+    setError('');
+    try {
+      const result = await fetchWithCache(
+        `${user.role === 'student' ? 'courses:catalog' : 'courses:managed'}:${page}`,
+        null,
+        getOfflineExpiry(),
+        () => apiRequest<{
+        courses: Course[];
+        pagination: { page: number; pages: number };
+        }>(`/courses?page=${page}&limit=20`, { token }),
+      );
+      const response = result.value;
+      const updateCourses = (current: Course[]) => append
+        ? [...current, ...response.courses.filter(
+          (course) => !current.some((existing) => existing._id === course._id),
+        )]
+        : response.courses;
+      if (user.role === 'student') setCatalogCourses(updateCourses);
+      else setManagedCourses(updateCourses);
+      setCatalogPage(response.pagination.page);
+      setCatalogPages(response.pagination.pages);
+      setUsingCachedData(result.fromCache);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to load the course catalog');
+    } finally {
+      setLoadingCatalog(false);
+    }
+  };
+
+  const openCourse = async (courseId: string) => {
+    activeCourseIdRef.current = courseId;
+    setReturnScreen(screen);
+    setScreen('course');
+    setShowSchedule(false);
+    setLoadingCourse(true);
+    setError('');
+    setActiveCourse(null);
+    setCourseHasAccess(false);
+    setCompletedLessons([]);
+    setProgress(0);
+    setScheduleEvents([]);
+    try {
+      const courseResult = await fetchWithCache(
+        CACHE_COURSE_KEY(courseId),
+        courseId,
+        getCourseCacheExpiry(courseId),
+        () => apiRequest<{ course: Course; hasAccess: boolean }>(`/courses/${courseId}`, { token }),
+      );
+      const response = courseResult.value;
+      setUsingCachedData(courseResult.fromCache);
+      setActiveCourse(response.course);
+      setCourseHasAccess(response.hasAccess);
+      setSelectedLessonId(response.course.lessons?.[0]?._id || '');
+      if (user.role === 'student' && response.hasAccess) {
+        if (courseResult.fromCache) {
+          const cachedProgress = await readOfflineValue<{
+            completedLessons: string[];
+            progress: number;
+          }>(user._id, CACHE_PROGRESS_KEY(courseId));
+          setCompletedLessons(cachedProgress?.completedLessons.map(String) || []);
+          setProgress(cachedProgress?.progress || 0);
+        } else {
+          const progressResult = await fetchWithCache(
+            CACHE_PROGRESS_KEY(courseId),
+            courseId,
+            getCourseCacheExpiry(courseId),
+            () => apiRequest<{
+              completedLessons: string[];
+              progress: number;
+            }>(`/enrollments/course/${courseId}/progress`, { token }),
+          );
+          setCompletedLessons(progressResult.value.completedLessons.map(String));
+          setProgress(progressResult.value.progress);
+          setUsingCachedData(progressResult.fromCache);
+        }
+      } else {
+        setCompletedLessons([]);
+        setProgress(0);
+      }
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to load this course');
+    } finally {
+      setLoadingCourse(false);
+    }
+  };
+
+  const loadSchedule = async () => {
+    if (!activeCourse) return;
+    setLoadingSchedule(true);
+    setError('');
+    try {
+      const result = await fetchWithCache(
+        CACHE_SCHEDULE_KEY(activeCourse._id),
+        activeCourse._id,
+        getCourseCacheExpiry(activeCourse._id),
+        () => apiRequest<{ events: ScheduleEvent[] }>(
+          `/learning-tools/schedule?courseId=${encodeURIComponent(activeCourse._id)}`,
+          { token },
+        ),
+      );
+      setScheduleEvents(result.value.events);
+      setUsingCachedData(result.fromCache);
+      setShowSchedule(true);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to load the course schedule');
+    } finally {
+      setLoadingSchedule(false);
+    }
+  };
+
+  const loadResources = async () => {
+    if (!activeCourse) return;
+    setScreen('resources');
+    setLoadingSection(true);
+    setError('');
+    try {
+      const result = await fetchWithCache(
+        CACHE_RESOURCES_KEY(activeCourse._id),
+        activeCourse._id,
+        getCourseCacheExpiry(activeCourse._id),
+        () => apiRequest<{ resources: CourseResource[] }>(
+          `/learning-tools/resources?courseId=${encodeURIComponent(activeCourse._id)}`,
+          { token },
+        ),
+      );
+      setResources(result.value.resources);
+      setUsingCachedData(result.fromCache);
+      if (offlineStoreAvailable) {
+        const files = await Promise.all(result.value.resources.map(async (resource) => {
+          if (resource.type !== 'file') return null;
+          const file = await readOfflineFile(user._id, resource._id);
+          return file ? [resource._id, file] as const : null;
+        }));
+        setOfflineFiles(Object.fromEntries(files.filter((file) => file !== null)));
+      }
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to load course resources');
+    } finally {
+      setLoadingSection(false);
+    }
+  };
+
+  const downloadResource = async (resource: CourseResource) => {
+    if (!activeCourse || resource.type !== 'file') return;
+    if (!isOnline) {
+      setError('Connect to the internet before downloading this resource.');
+      return;
+    }
+    setDownloadingResourceId(resource._id);
+    setError('');
+    let targetUri = '';
+    try {
+      const directory = await makeOfflineDirectory(user._id);
+      const fileName = (resource.file?.originalName || resource.title)
+        .replace(/[\\/\r\n]/g, '')
+        .slice(0, 150) || `${resource._id}.download`;
+      targetUri = `${directory}${resource._id}-${fileName}`;
+      const response = await FileSystem.downloadAsync(getApiUrl(resource.downloadUrl), targetUri, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (response.status < 200 || response.status >= 300) {
+        await FileSystem.deleteAsync(response.uri, { idempotent: true });
+        throw new ApiError(`The resource download failed (${response.status}).`, response.status);
+      }
+      const file: OfflineFile = {
+        resourceId: resource._id,
+        courseId: activeCourse._id,
+        uri: response.uri,
+        fileName,
+        contentType: response.headers['content-type'] || 'application/octet-stream',
+        expiresAt: getCourseCacheExpiry(activeCourse._id),
+      };
+      if (file.expiresAt <= Date.now()) {
+        await FileSystem.deleteAsync(response.uri, { idempotent: true });
+        throw new Error('Course access expired before the resource could be saved offline.');
+      }
+      try {
+        await saveOfflineFile(user._id, file);
+      } catch (storeError) {
+        await FileSystem.deleteAsync(response.uri, { idempotent: true });
+        throw storeError;
+      }
+      setOfflineFiles((current) => ({ ...current, [resource._id]: file }));
+    } catch (downloadError) {
+      let message = downloadError instanceof Error ? downloadError.message : 'Unable to download this resource';
+      if (targetUri) {
+        try {
+          await FileSystem.deleteAsync(targetUri, { idempotent: true });
+        } catch (cleanupError) {
+          message += ` The partial download could not be removed: ${
+            cleanupError instanceof Error ? cleanupError.message : 'unknown file-system error'
+          }`;
+        }
+      }
+      if (downloadError instanceof ApiError && downloadError.status === 401) {
+        try {
+          await clearOfflineContent(user._id);
+        } finally {
+          onSignOut();
+        }
+      } else if (downloadError instanceof ApiError && downloadError.status === 403 && activeCourse) {
+        try {
+          await clearCourseOfflineContent(activeCourse._id);
+        } catch (cleanupError) {
+          message += ` Course cache cleanup failed: ${
+            cleanupError instanceof Error ? cleanupError.message : 'unknown storage error'
+          }`;
+        }
+      }
+      setError(message);
+    } finally {
+      setDownloadingResourceId('');
+    }
+  };
+
+  const shareOfflineResource = async (resourceId: string) => {
+    try {
+      const file = offlineFiles[resourceId] || (
+        offlineStoreAvailable ? await readOfflineFile(user._id, resourceId) : null
+      );
+      if (!file) {
+        setError('This resource is not downloaded or its offline access has expired.');
+        return;
+      }
+      const available = await Sharing.isAvailableAsync();
+      if (!available) {
+        setError('This device cannot open downloaded files from the app.');
+        return;
+      }
+      await Sharing.shareAsync(file.uri, { mimeType: file.contentType, dialogTitle: file.fileName });
+    } catch (shareError) {
+      setError(shareError instanceof Error ? shareError.message : 'Unable to open this downloaded resource');
+    }
+  };
+
+  const loadAssignments = async () => {
+    if (!activeCourse) return;
+    setScreen('assignments');
+    setLoadingSection(true);
+    setError('');
+    try {
+      const result = await fetchWithCache(
+        CACHE_ASSIGNMENTS_KEY(activeCourse._id),
+        activeCourse._id,
+        getCourseCacheExpiry(activeCourse._id),
+        () => apiRequest<{ assignments: Assignment[] }>(
+          `/learning-tools/assignments?courseId=${encodeURIComponent(activeCourse._id)}`,
+          { token },
+        ),
+      );
+      setAssignments(result.value.assignments);
+      setUsingCachedData(result.fromCache);
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to load assignments');
+    } finally {
+      setLoadingSection(false);
+    }
+  };
+
+  const openAssignment = async (assignment: Assignment) => {
+    setActiveAssignment(assignment);
+    setAssignmentText(assignment.submission?.text || '');
+    setAssignmentAttachment(null);
+    setError('');
+    setScreen('assignment');
+    if (!offlineStoreAvailable) return;
+    try {
+      const draft = await getOfflineDraft(user._id, `assignment:${assignment._id}`);
+      if (draft) {
+        setAssignmentText(draft.content);
+        if (draft.fileUri) {
+          const info = await FileSystem.getInfoAsync(draft.fileUri);
+          if (info.exists) {
+            setAssignmentAttachment({
+              uri: draft.fileUri,
+              name: draft.fileName,
+              type: draft.fileType,
+              size: 'size' in info && typeof info.size === 'number' ? info.size : 0,
+            });
+          }
+        }
+      }
+    } catch (draftError) {
+      setError(draftError instanceof Error ? draftError.message : 'Unable to load the saved assignment draft');
+    }
+  };
+
+  const pickAssignmentAttachment = async () => {
+    setError('');
+    try {
+      const result = await DocumentPicker.getDocumentAsync({
+        type: '*/*',
+        copyToCacheDirectory: true,
+      });
+      if (result.canceled) return;
+      const picked = result.assets[0];
+      const info = await FileSystem.getInfoAsync(picked.uri);
+      const size = picked.size ?? ('size' in info && typeof info.size === 'number' ? info.size : Number.NaN);
+      if (!Number.isFinite(size)) {
+        throw new Error('The selected file size could not be verified.');
+      }
+      if (size > MAX_LEARNING_FILE_BYTES) {
+        throw new Error('Assignment attachments must be 10 MB or smaller.');
+      }
+      const directory = await makeOfflineDirectory(user._id);
+      const name = (picked.name || 'assignment-file')
+        .replace(/[\\/\r\n]/g, '')
+        .slice(0, 150) || 'assignment-file';
+      const uri = `${directory}draft-${Crypto.randomUUID()}-${name}`;
+      await FileSystem.copyAsync({ from: picked.uri, to: uri });
+      setAssignmentAttachment({
+        uri,
+        name,
+        type: picked.mimeType || 'application/octet-stream',
+        size,
+      });
+    } catch (pickerError) {
+      setError(pickerError instanceof Error ? pickerError.message : 'Unable to select an attachment');
+    }
+  };
+
+  const persistAssignmentDraft = async () => {
+    if (!activeCourse || !activeAssignment || !offlineStoreAvailable) {
+      throw new Error(offlineStoreError || 'Encrypted offline storage is unavailable.');
+    }
+    if (activeAssignment.submission?.gradedAt) {
+      throw new Error('A graded assignment submission can no longer be changed.');
+    }
+    if (!assignmentText.trim() && !assignmentAttachment) {
+      throw new Error('Enter an assignment response or attach a file before saving.');
+    }
+    const draftId = `assignment:${activeAssignment._id}`;
+    const previous = await getOfflineDraft(user._id, draftId);
+    await saveOfflineDraft(user._id, {
+      id: draftId,
+      kind: 'assignment',
+      courseId: activeCourse._id,
+      targetId: activeAssignment._id,
+      parentId: null,
+      content: assignmentText,
+      fileUri: assignmentAttachment?.uri || '',
+      fileName: assignmentAttachment?.name || '',
+      fileType: assignmentAttachment?.type || '',
+      dueAt: new Date(activeAssignment.dueAt).getTime(),
+    });
+    if (previous?.fileUri && previous.fileUri !== assignmentAttachment?.uri) {
+      await FileSystem.deleteAsync(previous.fileUri, { idempotent: true });
+    }
+    setOfflineDrafts(await getOfflineDrafts(user._id, activeCourse._id));
+  };
+
+  const saveAssignmentDraft = async () => {
+    setUploadingAssignmentDraft(true);
+    setError('');
+    try {
+      await persistAssignmentDraft();
+    } catch (draftError) {
+      setError(draftError instanceof Error ? draftError.message : 'Unable to save the assignment draft');
+    } finally {
+      setUploadingAssignmentDraft(false);
+    }
+  };
+
+  const queueAssignmentSubmission = async () => {
+    if (!activeAssignment || !offlineStoreAvailable) {
+      setError(offlineStoreError || 'Encrypted offline storage is unavailable.');
+      return;
+    }
+    setUploadingAssignmentDraft(true);
+    setError('');
+    try {
+      await persistAssignmentDraft();
+      await queueOfflineDraft(user._id, `assignment:${activeAssignment._id}`, createMutationId());
+      setOfflineDrafts(await getOfflineDrafts(user._id, activeCourse?._id));
+      setSyncRevision((value) => value + 1);
+    } catch (queueError) {
+      setError(queueError instanceof Error ? queueError.message : 'Unable to queue the assignment submission');
+    } finally {
+      setUploadingAssignmentDraft(false);
+    }
+  };
+
+  const loadDiscussions = async () => {
+    if (!activeCourse) return;
+    setScreen('discussions');
+    setLoadingSection(true);
+    setError('');
+    try {
+      const result = await fetchWithCache(
+        CACHE_DISCUSSIONS_KEY(activeCourse._id),
+        activeCourse._id,
+        getCourseCacheExpiry(activeCourse._id),
+        () => apiRequest<{ posts: DiscussionPost[] }>(
+          `/learning-tools/discussions?courseId=${encodeURIComponent(activeCourse._id)}`,
+          { token },
+        ),
+      );
+      setDiscussionPosts(result.value.posts);
+      setUsingCachedData(result.fromCache);
+      if (offlineStoreAvailable) {
+        setOfflineDrafts(await getOfflineDrafts(user._id, activeCourse._id));
+      }
+    } catch (requestError) {
+      setError(requestError instanceof Error ? requestError.message : 'Unable to load discussions');
+    } finally {
+      setLoadingSection(false);
+    }
+  };
+
+  const saveDiscussionDraft = async (queueForPosting: boolean) => {
+    if (!activeCourse || !offlineStoreAvailable || !discussionText.trim()) {
+      setError(offlineStoreError || 'Enter a message and make sure encrypted offline storage is available.');
+      return;
+    }
+    const draftId = editingDiscussionDraftId || `discussion:${Crypto.randomUUID()}`;
+    try {
+      await saveOfflineDraft(user._id, {
+        id: draftId,
+        kind: 'discussion',
+        courseId: activeCourse._id,
+        targetId: '',
+        parentId: replyTarget?._id || null,
+        content: discussionText.trim(),
+        fileUri: '',
+        fileName: '',
+        fileType: '',
+        dueAt: null,
+      });
+      if (queueForPosting) {
+        await queueOfflineDraft(user._id, draftId, createMutationId());
+      }
+      setDiscussionText('');
+      setReplyTarget(null);
+      setEditingDiscussionDraftId('');
+      setOfflineDrafts(await getOfflineDrafts(user._id, activeCourse._id));
+      if (queueForPosting) setSyncRevision((value) => value + 1);
+    } catch (draftError) {
+      setError(draftError instanceof Error ? draftError.message : 'Unable to save the discussion draft');
+    }
+  };
+
+  const queueDiscussionDraft = async (draft: OfflineDraft) => {
+    try {
+      await queueOfflineDraft(user._id, draft.id, createMutationId());
+      setOfflineDrafts(await getOfflineDrafts(user._id, activeCourse?._id));
+      if (editingDiscussionDraftId === draft.id) {
+        setEditingDiscussionDraftId('');
+        setDiscussionText('');
+        setReplyTarget(null);
+      }
+      setSyncRevision((value) => value + 1);
+    } catch (queueError) {
+      setError(queueError instanceof Error ? queueError.message : 'Unable to queue this discussion post');
+    }
+  };
+
+  const homeCourses = user.role === 'student'
+    ? enrollments
+      .map((enrollment) => enrollment.course)
+      .filter((course): course is Course => Boolean(course))
+    : managedCourses;
+  const lessons = activeCourse?.lessons || [];
+  const selectedLesson = lessons.find((lesson) => lesson._id === selectedLessonId);
+  const isStudent = user.role === 'student';
+  const hasValidEnrollmentAccess = (enrollment: Enrollment) => {
+    if (!enrollment.hasAccess) return false;
+    if (!enrollment.accessExpiresAt) return true;
+    const expiresAt = new Date(enrollment.accessExpiresAt).getTime();
+    return Number.isFinite(expiresAt) && expiresAt > Date.now();
+  };
+
+  const openAnnouncements = () => {
+    setScreen('announcements');
+  };
+
+  const openCourses = () => {
+    setScreen('courses');
+  };
+
+  const navButton = (title: string, destination: Screen) => (
+    <Pressable
+      accessibilityRole="button"
+      onPress={() => {
+        setScreen(destination);
+        setShowSchedule(false);
+      }}
+      style={[styles.navButton, screen === destination && styles.navButtonActive]}
+    >
+      <Text style={[styles.navButtonText, screen === destination && styles.navButtonTextActive]}>
+        {title}
+      </Text>
+    </Pressable>
+  );
+
+  const isMainScreen = screen === 'home' || screen === 'admin' || screen === 'courses' || screen === 'announcements';
+  const assignmentDraft = activeAssignment
+    ? offlineDrafts.find((draft) => draft.id === `assignment:${activeAssignment._id}`)
+    : undefined;
+  const courseDrafts = activeCourse
+    ? offlineDrafts.filter((draft) => draft.courseId === activeCourse._id)
+    : [];
+
+  const openResourceLink = async (url: string) => {
+    try {
+      const parsedUrl = new URL(url);
+      if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
+        throw new Error('Only secure web links can be opened from the app.');
+      }
+      await Linking.openURL(parsedUrl.toString());
+    } catch (linkError) {
+      setError(linkError instanceof Error ? linkError.message : 'Unable to open this resource link');
+    }
+  };
+
+  const removeDraft = async (draft: OfflineDraft): Promise<boolean> => {
+    try {
+      await removeOfflineDraft(user._id, draft.id);
+      setOfflineDrafts(await getOfflineDrafts(user._id, activeCourse?._id));
+      if (editingDiscussionDraftId === draft.id) {
+        setEditingDiscussionDraftId('');
+        setDiscussionText('');
+        setReplyTarget(null);
+      }
+      return true;
+    } catch (draftError) {
+      setError(draftError instanceof Error ? draftError.message : 'Unable to delete this offline draft');
+      return false;
+    }
+  };
+
+  const editDiscussionDraft = (draft: OfflineDraft) => {
+    setEditingDiscussionDraftId(draft.id);
+    setDiscussionText(draft.content);
+    setReplyTarget(draft.parentId
+      ? discussionPosts.find((post) => post._id === draft.parentId) || null
+      : null);
+  };
+
+  return (
+    <View style={styles.page}>
+      <View style={styles.header}>
+        <View>
+          <Text style={styles.headerTitle}>LMSApp</Text>
+          <Text style={styles.headerSubtitle}>{user.name} · {user.role}</Text>
+          <Text style={styles.connectionStatus}>
+            {!isOnline ? 'OFFLINE' : offlineSession ? 'REVALIDATING' : 'ONLINE'}
+            {usingCachedData ? ' · SAVED DATA' : ''}
+            {isSyncing ? ' · SYNCING' : ''}
+          </Text>
+        </View>
+        <Pressable accessibilityRole="button" onPress={onSignOut} style={styles.signOutButton}>
+          <Text style={styles.signOutText}>Sign out</Text>
+        </Pressable>
+      </View>
+      {isMainScreen ? (
+        <View style={styles.nav}>
+          {navButton('Home', 'home')}
+          {user.role === 'admin' || user.role === 'superadmin'
+            ? navButton('Admin', 'admin')
+            : null}
+          {navButton('Courses', 'courses')}
+          {navButton('Announcements', 'announcements')}
+        </View>
+      ) : null}
+      <ScrollView contentContainerStyle={styles.content}>
+        {offlineStoreError ? (
+          <Text accessibilityRole="alert" style={styles.storageWarning}>{offlineStoreError}</Text>
+        ) : null}
+        {error ? (
+          <View style={styles.error}>
+            <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text>
+            {(screen === 'home' || screen === 'announcements') ? (
+              <Pressable accessibilityRole="button" onPress={() => setReloadHome((value) => value + 1)}>
+                <Text style={styles.retryText}>Retry loading</Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+        {screen === 'home' ? (
+          <>
+            <Text style={styles.eyebrow}>{isStudent ? 'STUDENT WORKSPACE' : 'STAFF WORKSPACE'}</Text>
+            <Text style={styles.heading}>{isStudent ? 'My learning' : 'Your courses'}</Text>
+            {loadingHome ? <ActivityIndicator color={brand} /> : (
+              <>
+                <View style={styles.sectionHeading}>
+                  <Text style={styles.sectionTitle}>{isStudent ? 'Enrolled courses' : 'Managed courses'}</Text>
+                  <Pressable accessibilityRole="button" onPress={openCourses}>
+                    <Text style={styles.linkText}>View all</Text>
+                  </Pressable>
+                </View>
+                {homeCourses.length ? homeCourses.slice(0, 5).map((course) => {
+                  const enrollment = enrollments.find((item) => item.course?._id === course._id);
+                  const lessonCount = course.lessonCount ?? course.lessons?.length;
+                  const showLessonCount = !isStudent || Boolean(enrollment && hasValidEnrollmentAccess(enrollment));
+                  return (
+                    <Pressable key={course._id} onPress={() => { void openCourse(course._id); }} style={styles.card}>
+                      <Text style={styles.cardTitle}>{course.title}</Text>
+                      <Text style={styles.muted}>{course.instructor?.name || 'Instructor'}
+                        {showLessonCount && lessonCount !== undefined ? ` · ${lessonCount} lessons` : ''}
+                      </Text>
+                      {enrollment ? (
+                        <Text style={styles.progressText}>
+                          {enrollment.progress}% complete · {hasValidEnrollmentAccess(enrollment) ? 'Access available' : 'Access unavailable'}
+                        </Text>
+                      ) : null}
+                    </Pressable>
+                  );
+                }) : !error ? <Text style={styles.emptyText}>No courses are available here yet.</Text> : null}
+              </>
+            )}
+            <View style={styles.sectionHeading}>
+              <Text style={styles.sectionTitle}>Latest announcements</Text>
+              <Pressable accessibilityRole="button" onPress={openAnnouncements}>
+                <Text style={styles.linkText}>View all</Text>
+              </Pressable>
+            </View>
+            {announcements.slice(0, 3).map((announcement) => (
+              <View key={announcement._id} style={styles.card}>
+                <Text style={styles.cardTitle}>{announcement.title}</Text>
+                <Text style={styles.muted}>{formatDate(announcement.createdAt)}</Text>
+                <Text style={styles.bodyText}>{displayText(announcement.body)}</Text>
+              </View>
+            ))}
+            {!announcements.length && !loadingHome && !error ? (
+              <Text style={styles.emptyText}>No announcements to show.</Text>
+            ) : null}
+          </>
+        ) : null}
+
+        {screen === 'admin' ? (
+          <>
+            <Text style={styles.eyebrow}>ADMINISTRATION</Text>
+            <Text style={styles.heading}>Platform dashboard</Text>
+            {loadingAdminMetrics ? <ActivityIndicator color={brand} /> : null}
+            {adminMetrics ? (
+              <>
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>Users</Text>
+                  <Text style={styles.bodyText}>
+                    {adminMetrics.users.total} total · {adminMetrics.users.active} active · {adminMetrics.users.suspended} suspended
+                  </Text>
+                  {Object.entries(adminMetrics.users.byRole).map(([role, count]) => (
+                    <Text key={role} style={styles.muted}>{role}: {count}</Text>
+                  ))}
+                </View>
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>Courses</Text>
+                  <Text style={styles.bodyText}>
+                    {adminMetrics.courses.total} total · {adminMetrics.courses.published} published · {adminMetrics.courses.archived} archived
+                  </Text>
+                </View>
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>Enrollments</Text>
+                  <Text style={styles.bodyText}>{adminMetrics.enrollments.total} total</Text>
+                </View>
+              </>
+            ) : null}
+            {!loadingAdminMetrics && !adminMetrics && !error ? (
+              <Text style={styles.emptyText}>No administration metrics are available.</Text>
+            ) : null}
+          </>
+        ) : null}
+
+        {screen === 'courses' ? (
+          <>
+            <Text style={styles.eyebrow}>COURSE LIBRARY</Text>
+            <Text style={styles.heading}>
+              {isStudent && catalogMode ? 'Course catalog' : isStudent ? 'Your courses' : 'Managed courses'}
+            </Text>
+            {isStudent ? (
+              <View style={styles.switcher}>
+                <ActionButton
+                  title="My learning"
+                  onPress={() => setCatalogMode(false)}
+                  secondary={catalogMode}
+                />
+                <ActionButton
+                  title="Browse catalog"
+                  onPress={() => {
+                    setCatalogMode(true);
+                    if (!catalogCourses.length && !loadingCatalog) void loadCatalog(1, false);
+                  }}
+                  secondary={!catalogMode}
+                />
+              </View>
+            ) : null}
+            {isStudent && !catalogMode ? (
+              enrollments.filter(
+                (enrollment): enrollment is Enrollment & { course: Course } => Boolean(enrollment.course),
+              ).map((enrollment) => (
+                <Pressable
+                  key={enrollment._id}
+                  onPress={() => { void openCourse(enrollment.course._id); }}
+                  style={styles.card}
+                >
+                  <Text style={styles.cardTitle}>{enrollment.course.title}</Text>
+                  <Text style={styles.muted}>{enrollment.course.instructor?.name || 'Instructor'}</Text>
+                  <Text style={styles.progressText}>
+                    {enrollment.progress}% complete · {hasValidEnrollmentAccess(enrollment) ? 'Access available' : 'Access unavailable'}
+                  </Text>
+                </Pressable>
+              ))
+            ) : null}
+            {(!isStudent || catalogMode) ? (
+              <>
+                {(isStudent ? catalogCourses : managedCourses).map((course) => (
+                  <Pressable key={course._id} onPress={() => { void openCourse(course._id); }} style={styles.card}>
+                    <Text style={styles.cardTitle}>{course.title}</Text>
+                    <Text style={styles.muted}>{course.instructor?.name || 'Instructor'}</Text>
+                    <Text style={styles.bodyText}>{displayText(course.description).slice(0, 180)}</Text>
+                  </Pressable>
+                ))}
+                {loadingCatalog ? <ActivityIndicator color={brand} /> : null}
+                {catalogPage < catalogPages ? (
+                  <ActionButton
+                    title="Load more courses"
+                    onPress={() => { void loadCatalog(catalogPage + 1, true); }}
+                    disabled={loadingCatalog}
+                    secondary
+                  />
+                ) : null}
+                {!loadingCatalog && !error && !(isStudent ? catalogCourses : managedCourses).length ? (
+                  <Text style={styles.emptyText}>No courses are available.</Text>
+                ) : null}
+              </>
+            ) : null}
+            {isStudent && !catalogMode && !enrollments.length && !loadingHome && !error ? (
+              <Text style={styles.emptyText}>You are not enrolled in any courses yet.</Text>
+            ) : null}
+          </>
+        ) : null}
+
+        {screen === 'announcements' ? (
+          <>
+            <Text style={styles.eyebrow}>UPDATES</Text>
+            <Text style={styles.heading}>Announcements</Text>
+            {announcements.map((announcement) => (
+              <View key={announcement._id} style={styles.card}>
+                <View style={styles.sectionHeading}>
+                  <Text style={styles.cardTitle}>{announcement.title}</Text>
+                  {!announcement.read ? <Text style={styles.newBadge}>NEW</Text> : null}
+                </View>
+                <Text style={styles.muted}>{formatDate(announcement.createdAt)} · {announcement.author?.name || 'LMS'}</Text>
+                <Text style={styles.bodyText}>{displayText(announcement.body)}</Text>
+              </View>
+            ))}
+            {!announcements.length && !error ? <Text style={styles.emptyText}>No announcements to show.</Text> : null}
+          </>
+        ) : null}
+
+        {screen === 'course' ? (
+          <>
+            <ActionButton
+              title="Back"
+              onPress={() => {
+                setScreen(returnScreen);
+                setShowSchedule(false);
+                setError('');
+              }}
+              secondary
+            />
+            {loadingCourse ? <ActivityIndicator color={brand} /> : activeCourse ? (
+              <>
+                <Text style={styles.eyebrow}>{showSchedule ? 'COURSE SCHEDULE' : 'COURSE'}</Text>
+                <Text style={styles.heading}>{activeCourse.title}</Text>
+                <Text style={styles.muted}>{activeCourse.instructor?.name || 'Instructor'}</Text>
+                {showSchedule ? (
+                  <>
+                    {loadingSchedule ? <ActivityIndicator color={brand} /> : null}
+                    {scheduleEvents.map((event) => (
+                      <View key={event._id} style={styles.card}>
+                        <Text style={styles.cardTitle}>{event.title}</Text>
+                        <Text style={styles.muted}>{formatDate(event.startsAt)}</Text>
+                        {event.endsAt ? <Text style={styles.muted}>Until {formatDate(event.endsAt)}</Text> : null}
+                        {event.location ? <Text style={styles.muted}>{event.location}</Text> : null}
+                        {event.description ? <Text style={styles.bodyText}>{displayText(event.description)}</Text> : null}
+                      </View>
+                    ))}
+                    {!scheduleEvents.length && !loadingSchedule ? (
+                      <Text style={styles.emptyText}>No course schedule events are available.</Text>
+                    ) : null}
+                    <ActionButton title="Course overview" onPress={() => setShowSchedule(false)} secondary />
+                  </>
+                ) : (
+                  <>
+                    <Text style={styles.bodyText}>{displayText(activeCourse.description)}</Text>
+                    {isStudent ? (
+                      <Text style={styles.progressText}>{progress}% complete</Text>
+                    ) : null}
+                    {courseHasAccess ? (
+                      <>
+                        <ActionButton
+                          title={loadingSchedule ? 'Loading schedule…' : 'View schedule'}
+                          onPress={() => { void loadSchedule(); }}
+                          disabled={loadingSchedule}
+                          secondary
+                        />
+                        <ActionButton
+                          title={loadingSection ? 'Loading resources…' : 'Course resources'}
+                          onPress={() => { void loadResources(); }}
+                          disabled={loadingSection}
+                          secondary
+                        />
+                        <ActionButton
+                          title={loadingSection ? 'Loading assignments…' : 'Assignments'}
+                          onPress={() => { void loadAssignments(); }}
+                          disabled={loadingSection}
+                          secondary
+                        />
+                        <ActionButton
+                          title={loadingSection ? 'Loading discussions…' : 'Group discussion'}
+                          onPress={() => { void loadDiscussions(); }}
+                          disabled={loadingSection}
+                          secondary
+                        />
+                      </>
+                    ) : null}
+                    {!courseHasAccess ? (
+                      <Text style={styles.notice}>Course content is unavailable for this account. The server did not grant course access.</Text>
+                    ) : lessons.length ? (
+                      <>
+                        <Text style={styles.sectionTitle}>Lessons</Text>
+                        {lessons.map((lesson, index) => (
+                          <Pressable
+                            key={lesson._id}
+                            onPress={() => setSelectedLessonId(lesson._id)}
+                            style={[styles.lessonRow, selectedLessonId === lesson._id && styles.lessonRowActive]}
+                          >
+                            <Text style={styles.lessonNumber}>
+                              {completedLessons.includes(lesson._id) ? '✓' : index + 1}
+                            </Text>
+                            <View style={styles.lessonTitleWrap}>
+                              <Text style={styles.cardTitle}>{lesson.title}</Text>
+                              {lesson.chapterTitle ? <Text style={styles.muted}>{lesson.chapterTitle}</Text> : null}
+                            </View>
+                          </Pressable>
+                        ))}
+                        {selectedLesson ? (
+                          <View style={styles.card}>
+                            <Text style={styles.cardTitle}>{selectedLesson.title}</Text>
+                            {selectedLesson.content ? (
+                              <Text style={styles.bodyText}>{displayText(selectedLesson.content)}</Text>
+                            ) : <Text style={styles.muted}>No lesson text is available.</Text>}
+                          </View>
+                        ) : null}
+                      </>
+                    ) : (
+                      <Text style={styles.emptyText}>No lesson content is available.</Text>
+                    )}
+                  </>
+                )}
+              </>
+            ) : null}
+          </>
+        ) : null}
+
+        {screen === 'resources' ? (
+          <>
+            <ActionButton title="Back to course" onPress={() => setScreen('course')} secondary />
+            <Text style={styles.eyebrow}>COURSE MATERIALS</Text>
+            <Text style={styles.heading}>Resources</Text>
+            {loadingSection ? <ActivityIndicator color={brand} /> : null}
+            {resources.map((resource) => {
+              const downloaded = offlineFiles[resource._id];
+              return (
+                <View key={resource._id} style={styles.card}>
+                  <Text style={styles.cardTitle}>{resource.title}</Text>
+                  {resource.description ? (
+                    <Text style={styles.bodyText}>{displayText(resource.description)}</Text>
+                  ) : null}
+                  {resource.type === 'link' ? (
+                    <ActionButton title="Open resource link" onPress={() => { void openResourceLink(resource.url); }} />
+                  ) : downloaded ? (
+                    <ActionButton
+                      title={`Open downloaded file · ${downloaded.fileName}`}
+                      onPress={() => { void shareOfflineResource(resource._id); }}
+                      secondary
+                    />
+                  ) : (
+                    <ActionButton
+                      title={downloadingResourceId === resource._id ? 'Downloading…' : 'Download for offline'}
+                      onPress={() => { void downloadResource(resource); }}
+                      disabled={Boolean(downloadingResourceId) || !isOnline || !offlineStoreAvailable}
+                      secondary
+                    />
+                  )}
+                </View>
+              );
+            })}
+            {!loadingSection && !resources.length && !error ? (
+              <Text style={styles.emptyText}>No resources are available for this course.</Text>
+            ) : null}
+          </>
+        ) : null}
+
+        {screen === 'assignments' ? (
+          <>
+            <ActionButton title="Back to course" onPress={() => setScreen('course')} secondary />
+            <Text style={styles.eyebrow}>COURSE WORK</Text>
+            <Text style={styles.heading}>Assignments</Text>
+            {loadingSection ? <ActivityIndicator color={brand} /> : null}
+            {assignments.map((assignment) => {
+              const draft = offlineDrafts.find((item) => item.id === `assignment:${assignment._id}`);
+              return (
+                <View key={assignment._id} style={styles.card}>
+                  <Text style={styles.cardTitle}>{assignment.title}</Text>
+                  <Text style={styles.muted}>Due {formatDate(assignment.dueAt)} · {assignment.maxPoints} points</Text>
+                  {assignment.submission?.submittedAt ? (
+                    <Text style={styles.progressText}>Submitted {formatDate(assignment.submission.submittedAt)}</Text>
+                  ) : null}
+                  {draft ? <Text style={styles.draftStatus}>{draft.status.toUpperCase()}{draft.lastError ? ` · ${draft.lastError}` : ''}</Text> : null}
+                  <ActionButton title="View assignment" onPress={() => { void openAssignment(assignment); }} />
+                </View>
+              );
+            })}
+            {!loadingSection && !assignments.length && !error ? (
+              <Text style={styles.emptyText}>No assignments are available.</Text>
+            ) : null}
+          </>
+        ) : null}
+
+        {screen === 'assignment' && activeAssignment ? (
+          <>
+            <ActionButton title="Back to assignments" onPress={() => setScreen('assignments')} secondary />
+            <Text style={styles.eyebrow}>ASSIGNMENT</Text>
+            <Text style={styles.heading}>{activeAssignment.title}</Text>
+            <Text style={styles.muted}>Due {formatDate(activeAssignment.dueAt)} · {activeAssignment.maxPoints} points</Text>
+            <Text style={styles.bodyText}>{displayText(activeAssignment.instructions)}</Text>
+            {activeAssignment.submission?.submittedAt ? (
+              <View style={styles.card}>
+                <Text style={styles.sectionTitle}>Latest server submission</Text>
+                <Text style={styles.muted}>Submitted {formatDate(activeAssignment.submission.submittedAt)}</Text>
+                {activeAssignment.submission.text ? (
+                  <Text style={styles.bodyText}>{activeAssignment.submission.text}</Text>
+                ) : null}
+                {activeAssignment.submission.file?.originalName ? (
+                  <Text style={styles.muted}>Attachment: {activeAssignment.submission.file.originalName}</Text>
+                ) : null}
+                {activeAssignment.submission.gradedAt ? (
+                  <>
+                    <Text style={styles.progressText}>
+                      Grade: {activeAssignment.submission.points ?? 0} / {activeAssignment.maxPoints}
+                    </Text>
+                    {activeAssignment.submission.feedback ? (
+                      <Text style={styles.bodyText}>{activeAssignment.submission.feedback}</Text>
+                    ) : null}
+                  </>
+                ) : null}
+              </View>
+            ) : null}
+            {isStudent ? (
+              <>
+                <Text style={styles.notice}>
+                  Save draft keeps it on this device. Queue submission will send it automatically when online and before the deadline.
+                </Text>
+                {new Date(activeAssignment.dueAt).getTime() <= Date.now() ? (
+                  <Text style={styles.notice}>
+                    The deadline has passed. You can keep a local draft, but it cannot be queued for submission.
+                  </Text>
+                ) : null}
+                {assignmentDraft ? (
+                  <Text style={styles.draftStatus}>
+                    {assignmentDraft.status.toUpperCase()}
+                    {assignmentDraft.lastError ? ` · ${assignmentDraft.lastError}` : ''}
+                  </Text>
+                ) : null}
+                <TextInput
+                  accessibilityLabel="Assignment response"
+                  editable={!activeAssignment.submission?.gradedAt && !['pending', 'syncing'].includes(assignmentDraft?.status || '')}
+                  maxLength={20000}
+                  multiline
+                  onChangeText={setAssignmentText}
+                  placeholder="Write your assignment response"
+                  style={[styles.input, styles.multilineInput]}
+                  textAlignVertical="top"
+                  value={assignmentText}
+                />
+                {assignmentAttachment ? (
+                  <Text style={styles.muted}>
+                    Attachment: {assignmentAttachment.name} · {(assignmentAttachment.size / 1024 / 1024).toFixed(2)} MB
+                  </Text>
+                ) : null}
+                <ActionButton
+                  title="Choose attachment (10 MB max)"
+                  onPress={() => { void pickAssignmentAttachment(); }}
+                  disabled={!offlineStoreAvailable || Boolean(activeAssignment.submission?.gradedAt) || Boolean(assignmentDraft && ['pending', 'syncing'].includes(assignmentDraft.status))}
+                  secondary
+                />
+                <ActionButton
+                  title="Save draft offline"
+                  onPress={() => { void saveAssignmentDraft(); }}
+                  disabled={uploadingAssignmentDraft || !offlineStoreAvailable || Boolean(activeAssignment.submission?.gradedAt) || Boolean(assignmentDraft && ['pending', 'syncing'].includes(assignmentDraft.status))}
+                  secondary
+                />
+                <ActionButton
+                  title={uploadingAssignmentDraft ? 'Saving…' : 'Queue submission'}
+                  onPress={() => { void queueAssignmentSubmission(); }}
+                  disabled={uploadingAssignmentDraft || !offlineStoreAvailable || Boolean(activeAssignment.submission?.gradedAt) || new Date(activeAssignment.dueAt).getTime() <= Date.now() || Boolean(assignmentDraft && ['pending', 'syncing'].includes(assignmentDraft.status))}
+                />
+                {assignmentDraft && ['draft', 'failed', 'sent'].includes(assignmentDraft.status) ? (
+                  <ActionButton
+                    title={assignmentDraft.status === 'sent' ? 'Remove local copy' : 'Delete saved draft'}
+                    onPress={() => {
+                      void (async () => {
+                        if (await removeDraft(assignmentDraft)) {
+                          setAssignmentText(activeAssignment.submission?.text || '');
+                          setAssignmentAttachment(null);
+                        }
+                      })();
+                    }}
+                    secondary
+                  />
+                ) : null}
+              </>
+            ) : null}
+          </>
+        ) : null}
+
+        {screen === 'discussions' ? (
+          <>
+            <ActionButton title="Back to course" onPress={() => setScreen('course')} secondary />
+            <Text style={styles.eyebrow}>COURSE COMMUNITY</Text>
+            <Text style={styles.heading}>Group discussion</Text>
+            <Text style={styles.notice}>
+              Queued posts publish automatically when online. Items stay pending until the server confirms them.
+            </Text>
+            {courseDrafts.filter((draft) => draft.kind === 'discussion').map((draft) => (
+              <View key={draft.id} style={styles.card}>
+                <Text style={styles.draftStatus}>
+                  {draft.status.toUpperCase()}{draft.lastError ? ` · ${draft.lastError}` : ''}
+                </Text>
+                <Text style={styles.bodyText}>{draft.content}</Text>
+                {['draft', 'failed'].includes(draft.status) ? (
+                  <View style={styles.switcher}>
+                    <ActionButton title="Edit" onPress={() => editDiscussionDraft(draft)} secondary />
+                  <ActionButton title="Queue post" onPress={() => { void queueDiscussionDraft(draft); }} />
+                    <ActionButton title="Delete" onPress={() => { void removeDraft(draft); }} secondary />
+                  </View>
+                ) : draft.status === 'sent' ? (
+                  <ActionButton title="Remove local copy" onPress={() => { void removeDraft(draft); }} secondary />
+                ) : null}
+              </View>
+            ))}
+            <View style={styles.card}>
+              <Text style={styles.sectionTitle}>
+                {replyTarget ? `Reply to ${replyTarget.author?.name || 'discussion post'}` : 'Write a post'}
+              </Text>
+              {replyTarget ? (
+                <Pressable onPress={() => setReplyTarget(null)}>
+                  <Text style={styles.linkText}>Cancel reply</Text>
+                </Pressable>
+              ) : null}
+              <TextInput
+                accessibilityLabel="Discussion post"
+                maxLength={5000}
+                multiline
+                onChangeText={setDiscussionText}
+                placeholder="Write a message"
+                style={[styles.input, styles.multilineInput]}
+                textAlignVertical="top"
+                value={discussionText}
+              />
+              <ActionButton
+                title="Save offline draft"
+                onPress={() => { void saveDiscussionDraft(false); }}
+                disabled={!offlineStoreAvailable || !discussionText.trim()}
+                secondary
+              />
+              <ActionButton
+                title="Queue post"
+                onPress={() => { void saveDiscussionDraft(true); }}
+                disabled={!offlineStoreAvailable || !discussionText.trim()}
+              />
+            </View>
+            {loadingSection ? <ActivityIndicator color={brand} /> : null}
+            {discussionPosts.map((post) => (
+              <View key={post._id} style={styles.card}>
+                <Text style={styles.muted}>
+                  {post.author?.name || 'LMS user'} · {formatDate(post.createdAt)}
+                  {post.parent ? ' · Reply' : ''}
+                </Text>
+                <Text style={styles.bodyText}>{post.content}</Text>
+                {!post.deletedAt && !post.parent ? (
+                  <Pressable onPress={() => setReplyTarget(post)}>
+                    <Text style={styles.linkText}>Reply</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            ))}
+            {!loadingSection && !discussionPosts.length && !error ? (
+              <Text style={styles.emptyText}>No discussion posts yet.</Text>
+            ) : null}
+          </>
+        ) : null}
+      </ScrollView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  page: { flex: 1, backgroundColor: '#f4f6fb' },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 20, paddingTop: 54, paddingBottom: 14, backgroundColor: '#fff' },
+  headerTitle: { color: '#172554', fontSize: 20, fontWeight: '800' },
+  headerSubtitle: { marginTop: 3, color: '#667085', fontSize: 12, textTransform: 'capitalize' },
+  connectionStatus: { marginTop: 4, color: brand, fontSize: 10, fontWeight: '800', letterSpacing: 0.6 },
+  signOutButton: { paddingHorizontal: 12, paddingVertical: 8 },
+  signOutText: { color: brand, fontSize: 13, fontWeight: '700' },
+  nav: { flexDirection: 'row', justifyContent: 'space-around', paddingHorizontal: 8, paddingVertical: 8, borderTopWidth: 1, borderTopColor: '#f2f4f7', backgroundColor: '#fff' },
+  navButton: { paddingHorizontal: 12, paddingVertical: 9, borderRadius: 20 },
+  navButtonActive: { backgroundColor: '#eef4ff' },
+  navButtonText: { color: '#667085', fontSize: 12, fontWeight: '600' },
+  navButtonTextActive: { color: brand },
+  content: { width: '100%', maxWidth: 620, alignSelf: 'center', padding: 18, paddingBottom: 36, gap: 12 },
+  eyebrow: { marginTop: 8, color: brand, fontSize: 11, fontWeight: '800', letterSpacing: 1.1 },
+  heading: { color: '#101828', fontSize: 25, fontWeight: '800' },
+  sectionHeading: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
+  sectionTitle: { color: '#344054', fontSize: 16, fontWeight: '700' },
+  linkText: { color: brand, fontSize: 13, fontWeight: '700' },
+  card: { padding: 16, borderRadius: 14, backgroundColor: '#fff', gap: 7, borderWidth: 1, borderColor: '#eaecf0' },
+  cardTitle: { color: '#101828', fontSize: 15, fontWeight: '700' },
+  muted: { color: '#667085', fontSize: 12, lineHeight: 18 },
+  bodyText: { color: '#344054', fontSize: 14, lineHeight: 21 },
+  progressText: { color: '#027a48', fontSize: 12, fontWeight: '700' },
+  emptyText: { padding: 12, color: '#667085', fontSize: 13, lineHeight: 19 },
+  button: { minHeight: 42, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 14, borderRadius: 10, backgroundColor: brand },
+  secondaryButton: { borderWidth: 1, borderColor: '#d0d5dd', backgroundColor: '#fff' },
+  buttonDisabled: { opacity: 0.6 },
+  buttonText: { color: '#fff', fontSize: 13, fontWeight: '700' },
+  secondaryButtonText: { color: '#344054' },
+  switcher: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  error: { padding: 12, borderRadius: 10, backgroundColor: '#fef3f2', gap: 8 },
+  errorText: { color: '#b42318', fontSize: 13, lineHeight: 19 },
+  retryText: { color: '#b42318', fontSize: 13, fontWeight: '700' },
+  storageWarning: { padding: 12, borderRadius: 10, backgroundColor: '#fffaeb', color: '#b54708', fontSize: 13, lineHeight: 19 },
+  notice: { color: '#b54708', fontSize: 13, lineHeight: 19 },
+  draftStatus: { color: '#b54708', fontSize: 11, fontWeight: '800' },
+  input: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 10, borderRadius: 10, borderWidth: 1, borderColor: '#d0d5dd', backgroundColor: '#fff', color: '#101828', fontSize: 14 },
+  multilineInput: { minHeight: 120, textAlignVertical: 'top' },
+  newBadge: { color: brand, fontSize: 10, fontWeight: '800' },
+  lessonRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: 10, backgroundColor: '#fff' },
+  lessonRowActive: { backgroundColor: '#eef4ff' },
+  lessonNumber: { width: 28, height: 28, paddingTop: 5, borderRadius: 16, backgroundColor: '#f2f4f7', color: '#475467', fontSize: 12, fontWeight: '700', textAlign: 'center' },
+  lessonTitleWrap: { flex: 1, gap: 3 },
+});

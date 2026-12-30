@@ -14,15 +14,9 @@ import {
   View,
 } from 'react-native';
 import { ApiError, apiRequest } from './src/api';
-
-type UserRole = 'student' | 'instructor' | 'admin' | 'superadmin';
-
-type AuthUser = {
-  _id: string;
-  name: string;
-  email: string;
-  role: UserRole;
-};
+import LearningHub from './src/LearningHub';
+import { clearOfflineContent, OFFLINE_WINDOW_MS } from './src/offlineStore';
+import type { AuthUser } from './src/types';
 
 type AuthResult = {
   token?: string;
@@ -48,6 +42,8 @@ type TwoFactorSetupResult = {
 };
 
 const TOKEN_KEY = 'lms_token';
+const CACHED_USER_KEY = 'lms_cached_user';
+const LAST_VERIFIED_KEY = 'lms_last_session_verification';
 const brand = '#3157d5';
 
 const errorMessage = (error: unknown, fallback: string) => (
@@ -59,6 +55,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [user, setUser] = useState<AuthUser | null>(null);
   const [savedToken, setSavedToken] = useState('');
+  const [offlineSession, setOfflineSession] = useState(false);
   const [challenge, setChallenge] = useState<TwoFactorChallenge | null>(null);
   const [challengeMethod, setChallengeMethod] = useState('totp');
   const [setupStarted, setSetupStarted] = useState(false);
@@ -75,26 +72,72 @@ export default function App() {
 
   const loadSession = async (token: string) => {
     const response = await apiRequest<{ user: AuthUser }>('/auth/me', { token });
+    await SecureStore.setItemAsync(CACHED_USER_KEY, JSON.stringify(response.user));
+    await SecureStore.setItemAsync(LAST_VERIFIED_KEY, String(Date.now()));
     setUser(response.user);
     setSavedToken(token);
+    setOfflineSession(false);
     setError('');
   };
 
   useEffect(() => {
     let active = true;
     const restoreSession = async () => {
+      let token = '';
       try {
-        const token = await SecureStore.getItemAsync(TOKEN_KEY);
+        token = await SecureStore.getItemAsync(TOKEN_KEY) || '';
         if (!token) return;
         if (active) setSavedToken(token);
         await loadSession(token);
       } catch (requestError) {
         if (!active) return;
         if (requestError instanceof ApiError && requestError.status === 401) {
+          const cachedUserText = await SecureStore.getItemAsync(CACHED_USER_KEY);
+          if (cachedUserText) {
+            try {
+              const cachedUser = JSON.parse(cachedUserText) as AuthUser;
+              await clearOfflineContent(cachedUser._id);
+            } catch (storageError) {
+              setError(errorMessage(storageError, 'Unable to clear offline content for this signed-out account.'));
+            }
+          }
           await SecureStore.deleteItemAsync(TOKEN_KEY);
+          await SecureStore.deleteItemAsync(CACHED_USER_KEY);
+          await SecureStore.deleteItemAsync(LAST_VERIFIED_KEY);
           setSavedToken('');
         } else {
-          setError(errorMessage(requestError, 'Unable to verify the saved session.'));
+          const [cachedUserText, lastVerifiedText] = await Promise.all([
+            SecureStore.getItemAsync(CACHED_USER_KEY),
+            SecureStore.getItemAsync(LAST_VERIFIED_KEY),
+          ]);
+          let cachedUser: AuthUser | null = null;
+          try {
+            const parsed = cachedUserText ? JSON.parse(cachedUserText) as AuthUser : null;
+            if (
+              parsed &&
+              typeof parsed._id === 'string' &&
+              typeof parsed.name === 'string' &&
+              typeof parsed.email === 'string' &&
+              ['student', 'instructor', 'admin', 'superadmin'].includes(parsed.role)
+            ) cachedUser = parsed;
+          } catch {
+            cachedUser = null;
+          }
+          const lastVerifiedAt = Number(lastVerifiedText);
+          if (
+            token &&
+            cachedUser &&
+            Number.isFinite(lastVerifiedAt) &&
+            lastVerifiedAt <= Date.now() &&
+            Date.now() - lastVerifiedAt <= OFFLINE_WINDOW_MS
+          ) {
+            setUser(cachedUser);
+            setSavedToken(token);
+            setOfflineSession(true);
+            setError('');
+          } else {
+            setError(errorMessage(requestError, 'Unable to verify the saved session.'));
+          }
         }
       } finally {
         if (active) setLoading(false);
@@ -249,6 +292,7 @@ export default function App() {
     await SecureStore.deleteItemAsync(TOKEN_KEY);
     setUser(null);
     setSavedToken('');
+    setOfflineSession(false);
     setChallenge(null);
     setEmailMode(false);
     setEmailChallengeToken('');
@@ -275,6 +319,24 @@ export default function App() {
     </Pressable>
   );
 
+  if (user && !loading) {
+    return (
+      <>
+        <StatusBar style="dark" />
+        <LearningHub
+          user={user}
+          token={savedToken}
+          offlineSession={offlineSession}
+          onSignOut={() => { void signOut(); }}
+          onUserRefresh={(updatedUser) => {
+            setUser(updatedUser);
+            setOfflineSession(false);
+          }}
+        />
+      </>
+    );
+  }
+
   return (
     <KeyboardAvoidingView
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}
@@ -290,17 +352,6 @@ export default function App() {
           <View style={styles.card}>
             <ActivityIndicator color={brand} />
             <Text style={styles.muted}>Checking your saved session…</Text>
-          </View>
-        ) : user ? (
-          <View style={styles.card}>
-            <Text style={styles.eyebrow}>SIGNED IN</Text>
-            <Text style={styles.heading}>Welcome, {user.name}</Text>
-            <Text style={styles.muted}>{user.email}</Text>
-            <View style={styles.roleBadge}><Text style={styles.roleText}>{user.role}</Text></View>
-            <Text style={styles.body}>
-              Your native app foundation is ready. Course, school, and offline features will be added in the next approved phases.
-            </Text>
-            {button('Sign out', () => { void signOut(); }, false, true)}
           </View>
         ) : challenge ? (
           <View style={styles.card}>
@@ -411,7 +462,7 @@ export default function App() {
             <Text style={styles.eyebrow}>YOUR LEARNING SPACE</Text>
             <Text style={styles.heading}>{emailMode ? 'Sign in with email' : 'Welcome back'}</Text>
             {error ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-            {notice ? <Text accessibilityRole="status" style={styles.notice}>{notice}</Text> : null}
+            {notice ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text> : null}
             <Text style={styles.label}>Email</Text>
             <TextInput
               autoCapitalize="none"
@@ -478,7 +529,7 @@ export default function App() {
           </View>
         )}
         {error && (user || challenge) ? <Text accessibilityRole="alert" style={styles.error}>{error}</Text> : null}
-        {notice && (user || challenge) ? <Text accessibilityRole="status" style={styles.notice}>{notice}</Text> : null}
+        {notice && (user || challenge) ? <Text accessibilityLiveRegion="polite" style={styles.notice}>{notice}</Text> : null}
         <Text style={styles.footer}>A secure mobile experience for students and staff.</Text>
       </ScrollView>
     </KeyboardAvoidingView>

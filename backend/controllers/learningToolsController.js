@@ -1,3 +1,5 @@
+const crypto = require('node:crypto');
+const fs = require('node:fs/promises');
 const Assignment = require('../models/Assignment');
 const AssignmentSubmission = require('../models/AssignmentSubmission');
 const Course = require('../models/Course');
@@ -20,6 +22,61 @@ const canManageWorkspace = (user) => isInstructor(user) || isAdmin(user);
 const getFileName = (originalName) => (
   String(originalName || 'course-file.pdf').replace(/[\\/\r\n]/g, '').slice(0, 200) || 'course-file.pdf'
 );
+const isValidClientMutationId = (value) => (
+  typeof value === 'string' &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value)
+);
+const findSubmissionWithFingerprint = (filter) => {
+  const query = AssignmentSubmission.findOne(filter);
+  return typeof query?.select === 'function'
+    ? query.select('+requestFingerprint')
+    : query;
+};
+const getSubmissionFingerprint = async (text, file, existing) => {
+  const hash = crypto.createHash('sha256');
+  hash.update(text);
+  hash.update('\0');
+  if (file) {
+    const data = Buffer.isBuffer(file.buffer) ? file.buffer : await fs.readFile(file.path);
+    hash.update(getFileName(file.originalname));
+    hash.update('\0');
+    hash.update(data);
+  } else if (existing?.file?.storageKey) {
+    hash.update(existing.file.storageKey);
+    hash.update('\0');
+    hash.update(existing.file.originalName || '');
+  }
+  return hash.digest('hex');
+};
+const publicSubmission = (submission) => {
+  const result = typeof submission.toObject === 'function'
+    ? submission.toObject()
+    : { ...submission };
+  delete result.requestFingerprint;
+  return result;
+};
+const resolveDiscussionReplay = async ({
+  authorId,
+  clientMutationId,
+  content,
+  courseId,
+  parentId,
+  res,
+}) => {
+  if (!clientMutationId) return false;
+  const existing = await DiscussionPost.findOne({ author: authorId, clientMutationId });
+  if (!existing) return false;
+  const sameRequest = String(existing.course) === String(courseId)
+    && String(existing.parent || '') === String(parentId || '')
+    && existing.content === content;
+  if (!sameRequest) {
+    res.status(409).json({ message: 'This discussion request ID was already used for different content' });
+    return true;
+  }
+  await existing.populate('author', 'name role avatar');
+  res.status(200).json({ post: existing, replayed: true });
+  return true;
+};
 const getFolderPath = (value) => {
   if (typeof value !== 'string' || value.length > 500) return null;
   const parts = value.replace(/\\/g, '/').split('/').filter(Boolean);
@@ -242,29 +299,45 @@ const deleteAssignment = async (req, res, next) => {
 
 const submitAssignment = async (req, res, next) => {
   let storedFile = '';
+  let clientMutationId = null;
+  let requestFingerprint = '';
   try {
     if (req.user.role !== 'student') {
       return res.status(403).json({ message: 'Only students can submit assignments' });
     }
+    const rawMutationId = req.body?.clientMutationId;
+    if (rawMutationId && !isValidClientMutationId(rawMutationId)) {
+      return res.status(400).json({ message: 'Invalid assignment submission request ID' });
+    }
+    clientMutationId = rawMutationId || null;
     const result = await getAssignmentForUser(req.params.assignmentId, req.user, res);
     if (!result) return;
     const { assignment, course } = result;
-    const existing = await AssignmentSubmission.findOne({
+    const existing = await findSubmissionWithFingerprint({
       assignment: assignment._id,
       student: req.user._id,
     });
-    if (new Date() >= assignment.dueAt) {
-      return res.status(409).json({ message: 'The assignment submission deadline has passed' });
-    }
-    if (existing?.gradedAt) {
-      return res.status(409).json({ message: 'A graded submission can no longer be changed' });
-    }
     const text = typeof req.body.text === 'string' ? req.body.text.trim() : '';
     if (text.length > 20000) {
       return res.status(400).json({ message: 'Submission text must be 20,000 characters or fewer' });
     }
     if (!text && !req.file && !existing?.file?.storageKey) {
       return res.status(400).json({ message: 'Enter submission text or attach a supported file' });
+    }
+    if (clientMutationId) {
+      requestFingerprint = await getSubmissionFingerprint(text, req.file, existing);
+      if (existing?.clientMutationId === clientMutationId) {
+        if (existing.requestFingerprint !== requestFingerprint) {
+          return res.status(409).json({ message: 'This submission request ID was already used for different content' });
+        }
+        return res.status(200).json({ submission: publicSubmission(existing), replayed: true });
+      }
+    }
+    if (new Date() >= assignment.dueAt) {
+      return res.status(409).json({ message: 'The assignment submission deadline has passed' });
+    }
+    if (existing?.gradedAt) {
+      return res.status(409).json({ message: 'A graded submission can no longer be changed' });
     }
     if (req.file) storedFile = await storeLearningFile(req.file);
 
@@ -281,6 +354,8 @@ const submitAssignment = async (req, res, next) => {
         originalName: getFileName(req.file.originalname),
       };
     }
+    submission.clientMutationId = clientMutationId || undefined;
+    submission.requestFingerprint = clientMutationId ? requestFingerprint : undefined;
     submission.submittedAt = new Date();
     await submission.save();
     if (storedFile && previousFile) {
@@ -288,7 +363,7 @@ const submitAssignment = async (req, res, next) => {
         console.error(`Old assignment file cleanup failed: ${error.code || error.name}`);
       });
     }
-    return res.status(existing ? 200 : 201).json({ submission });
+    return res.status(existing ? 200 : 201).json({ submission: publicSubmission(submission) });
   } catch (error) {
     if (storedFile) {
       await removeLearningFile(storedFile).catch((cleanupError) => {
@@ -296,6 +371,25 @@ const submitAssignment = async (req, res, next) => {
       });
     }
     if (error.code === 11000) {
+      if (clientMutationId) {
+        try {
+          const duplicate = await findSubmissionWithFingerprint({
+            student: req.user._id,
+            clientMutationId,
+          });
+          if (duplicate) {
+            if (String(duplicate.assignment) !== String(req.params.assignmentId)) {
+              return res.status(409).json({ message: 'This submission request ID was already used' });
+            }
+            if (duplicate.requestFingerprint !== requestFingerprint) {
+              return res.status(409).json({ message: 'This submission request ID was already used for different content' });
+            }
+            return res.status(200).json({ submission: publicSubmission(duplicate), replayed: true });
+          }
+        } catch (lookupError) {
+          return next(lookupError);
+        }
+      }
       return res.status(409).json({ message: 'An assignment submission already exists for this student' });
     }
     next(error);
@@ -375,6 +469,11 @@ const createDiscussionPost = async (req, res, next) => {
       return res.status(403).json({ message: 'This role cannot post in discussions' });
     }
     const { courseId, parentId, content } = req.body || {};
+    const rawMutationId = req.body?.clientMutationId;
+    if (rawMutationId && !isValidClientMutationId(rawMutationId)) {
+      return res.status(400).json({ message: 'Invalid discussion request ID' });
+    }
+    const clientMutationId = rawMutationId || null;
     const course = await getCourseAccess(courseId, req.user, res);
     if (!course) return;
     if (typeof content !== 'string' || !content.trim() || content.trim().length > 5000) {
@@ -394,12 +493,37 @@ const createDiscussionPost = async (req, res, next) => {
         return res.status(400).json({ message: 'Reply to the original discussion topic' });
       }
     }
-    const post = await DiscussionPost.create({
-      course: course._id,
-      parent: parent?._id || null,
-      author: req.user._id,
-      content: content.trim(),
-    });
+    const normalizedContent = content.trim();
+    const normalizedParentId = parent?._id || null;
+    if (await resolveDiscussionReplay({
+      authorId: req.user._id,
+      clientMutationId,
+      content: normalizedContent,
+      courseId: course._id,
+      parentId: normalizedParentId,
+      res,
+    })) return;
+    let post;
+    try {
+      post = await DiscussionPost.create({
+        course: course._id,
+        parent: normalizedParentId,
+        author: req.user._id,
+        content: normalizedContent,
+        clientMutationId: clientMutationId || undefined,
+      });
+    } catch (error) {
+      if (error.code !== 11000 || !clientMutationId) throw error;
+      if (await resolveDiscussionReplay({
+        authorId: req.user._id,
+        clientMutationId,
+        content: normalizedContent,
+        courseId: course._id,
+        parentId: normalizedParentId,
+        res,
+      })) return;
+      throw error;
+    }
     await post.populate('author', 'name role avatar');
     return res.status(201).json({ post });
   } catch (error) {
