@@ -426,6 +426,11 @@ export default function LearningHub({
   const [rolePermissions, setRolePermissions] = useState<Record<string, Record<string, boolean>>>({});
   const [permissionRole, setPermissionRole] = useState('student');
   const [savingPermissions, setSavingPermissions] = useState(false);
+  const [selectedPermissionUserId, setSelectedPermissionUserId] = useState('');
+  const [accountPermissionOverrides, setAccountPermissionOverrides] = useState<Record<string, boolean | null>>({});
+  const [accountPermissionEffective, setAccountPermissionEffective] = useState<Record<string, boolean>>({});
+  const [accountPermissionRole, setAccountPermissionRole] = useState('');
+  const [savingAccountPermissions, setSavingAccountPermissions] = useState(false);
   const [brandingSettings, setBrandingSettings] = useState({
     primaryColor: '#3157d5',
     backgroundColor: '',
@@ -968,6 +973,50 @@ export default function LearningHub({
       setError(requestError instanceof Error
         ? requestError.message
         : 'Unable to load permissions.');
+    }
+  };
+
+  const openAccountPermissions = async (userId: string) => {
+    setSelectedPermissionUserId(userId);
+    setError('');
+    try {
+      const response = await apiRequest<{
+        user: { role: string };
+        effectivePermissions: Record<string, boolean>;
+        overrides: Record<string, boolean | null>;
+      }>(`/admin/users/${userId}/permissions`, { token });
+      setAccountPermissionRole(response.user.role);
+      setAccountPermissionEffective(response.effectivePermissions);
+      setAccountPermissionOverrides(response.overrides);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to load account permissions.');
+    }
+  };
+
+  const saveAccountPermissions = async () => {
+    if (!selectedPermissionUserId) return;
+    setSavingAccountPermissions(true);
+    setError('');
+    try {
+      const response = await apiRequest<{
+        overrides: Record<string, boolean | null>;
+        effectivePermissions: Record<string, boolean>;
+      }>(`/admin/users/${selectedPermissionUserId}/permissions`, {
+        token,
+        method: 'PATCH',
+        body: { overrides: accountPermissionOverrides },
+      });
+      setAccountPermissionOverrides(response.overrides);
+      setAccountPermissionEffective(response.effectivePermissions);
+      setNotice('Account permission overrides saved.');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to save account permission overrides.');
+    } finally {
+      setSavingAccountPermissions(false);
     }
   };
 
@@ -2465,6 +2514,68 @@ export default function LearningHub({
                   </View>
                 );
               })}
+            {adminUsers.filter((account) => account.role !== 'superadmin').length ? (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Account overrides</Text>
+                {adminUsers
+                  .filter((account) => account.role !== 'superadmin')
+                  .map((account) => (
+                    <Pressable
+                      key={account._id}
+                      onPress={() => { void openAccountPermissions(account._id); }}
+                      style={[styles.lessonRow, selectedPermissionUserId === account._id && styles.lessonRowActive]}
+                    >
+                      <Text style={styles.cardTitle}>{account.name}</Text>
+                    </Pressable>
+                  ))}
+              </View>
+            ) : null}
+            {selectedPermissionUserId && accountPermissionRole ? (
+              <>
+                {permissionCatalog
+                  .filter((permission) => permission.roles.includes(accountPermissionRole))
+                  .map((permission) => {
+                    const override = accountPermissionOverrides[permission.key];
+                    const effective = accountPermissionEffective[permission.key] === true;
+                    return (
+                      <View key={permission.key} style={styles.card}>
+                        <Text style={styles.cardTitle}>{permission.label}</Text>
+                        <Text style={styles.muted}>
+                          Effective: {effective ? 'Enabled' : 'Disabled'} · Override: {override === undefined
+                            ? 'Role default'
+                            : override ? 'Enabled' : 'Disabled'}
+                        </Text>
+                        <View style={styles.switcher}>
+                          <ActionButton
+                            title="Role default"
+                            onPress={() => setAccountPermissionOverrides((current) => {
+                              const next = { ...current };
+                              delete next[permission.key];
+                              return next;
+                            })}
+                            secondary={override !== undefined}
+                          />
+                          <ActionButton
+                            title="Allow"
+                            onPress={() => setAccountPermissionOverrides((current) => ({ ...current, [permission.key]: true }))}
+                            secondary={override !== true}
+                          />
+                          <ActionButton
+                            title="Deny"
+                            onPress={() => setAccountPermissionOverrides((current) => ({ ...current, [permission.key]: false }))}
+                            secondary={override !== false}
+                          />
+                        </View>
+                      </View>
+                    );
+                  })}
+                <ActionButton
+                  title={savingAccountPermissions ? 'Saving...' : 'Save account overrides'}
+                  onPress={() => { void saveAccountPermissions(); }}
+                  disabled={savingAccountPermissions}
+                />
+              </>
+            ) : null}
             <ActionButton
               title={savingPermissions ? 'Saving...' : 'Save role permissions'}
               onPress={() => { void saveRolePermissions(); }}
