@@ -189,6 +189,7 @@ type Screen =
   | 'spreadsheets'
   | 'courses'
   | 'announcements'
+  | 'create-announcement'
   | 'course'
   | 'resources'
   | 'assignments'
@@ -324,6 +325,9 @@ export default function LearningHub({
   const [schoolRecords, setSchoolRecords] = useState<Array<Record<string, unknown>>>([]);
   const [schoolRecordsType, setSchoolRecordsType] = useState<'attendance' | 'fees' | 'results'>('attendance');
   const [schoolRecordsLoading, setSchoolRecordsLoading] = useState(false);
+  const [announcementTitle, setAnnouncementTitle] = useState('');
+  const [announcementBody, setAnnouncementBody] = useState('');
+  const [announcementSaving, setAnnouncementSaving] = useState(false);
   const [brandingPrimary, setBrandingPrimary] = useState('#3157d5');
   const [activeCourse, setActiveCourse] = useState<Course | null>(null);
   const [courseHasAccess, setCourseHasAccess] = useState(false);
@@ -1077,6 +1081,33 @@ export default function LearningHub({
     }
   };
 
+  const publishAnnouncement = async () => {
+    setAnnouncementSaving(true);
+    setError('');
+    try {
+      await apiRequest('/announcements', {
+        token,
+        method: 'POST',
+        body: {
+          title: announcementTitle,
+          body: announcementBody,
+          audiences: ['all'],
+        },
+      });
+      setAnnouncementTitle('');
+      setAnnouncementBody('');
+      setNotice('Announcement published.');
+      setScreen('announcements');
+      setReloadHome((value) => value + 1);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to publish announcement.');
+    } finally {
+      setAnnouncementSaving(false);
+    }
+  };
+
   const openSpreadsheets = async () => {
     setScreen('spreadsheets');
     setWorkbooksLoading(true);
@@ -1585,7 +1616,7 @@ export default function LearningHub({
   const isMainScreen = screen === 'home' || screen === 'admin' || screen === 'admin-users'
     || screen === 'profile' || screen === 'security' || screen === 'create-course'
     || screen === 'ai' || screen === 'school' || screen === 'spreadsheets'
-    || screen === 'courses' || screen === 'announcements';
+    || screen === 'courses' || screen === 'announcements' || screen === 'create-announcement';
   const assignmentDraft = activeAssignment
     ? offlineDrafts.find((draft) => draft.id === `assignment:${activeAssignment._id}`)
     : undefined;
@@ -1670,6 +1701,9 @@ export default function LearningHub({
           </Pressable>
           {navButton('Courses', 'courses')}
           {navButton('Announcements', 'announcements')}
+          {user.role === 'admin' || user.role === 'superadmin'
+            ? navButton('Publish', 'create-announcement')
+            : null}
         </View>
       ) : null}
       <ScrollView contentContainerStyle={styles.content}>
@@ -2217,6 +2251,32 @@ export default function LearningHub({
               </View>
             ))}
             {!announcements.length && !error ? <Text style={styles.emptyText}>No announcements to show.</Text> : null}
+          </>
+        ) : null}
+
+        {screen === 'create-announcement' ? (
+          <>
+            <Text style={styles.eyebrow}>COMMUNICATION</Text>
+            <Text style={styles.heading}>Publish announcement</Text>
+            <Text style={styles.label}>Title</Text>
+            <TextInput
+              onChangeText={setAnnouncementTitle}
+              style={styles.input}
+              value={announcementTitle}
+            />
+            <Text style={styles.label}>Message</Text>
+            <TextInput
+              multiline
+              numberOfLines={8}
+              onChangeText={setAnnouncementBody}
+              style={[styles.input, styles.textArea]}
+              value={announcementBody}
+            />
+            <ActionButton
+              title={announcementSaving ? 'Publishing...' : 'Publish'}
+              onPress={() => { void publishAnnouncement(); }}
+              disabled={announcementSaving || !announcementTitle.trim() || !announcementBody.trim()}
+            />
           </>
         ) : null}
 
