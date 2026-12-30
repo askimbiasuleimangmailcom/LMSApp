@@ -318,6 +318,9 @@ export default function LearningHub({
     title: string;
     sheets?: Array<{ sheetId: string; name: string }>;
   } | null>(null);
+  const [selectedSheetId, setSelectedSheetId] = useState('');
+  const [cellAddress, setCellAddress] = useState('row:0:0');
+  const [cellValue, setCellValue] = useState('');
   const [brandingPrimary, setBrandingPrimary] = useState('#3157d5');
   const [activeCourse, setActiveCourse] = useState<Course | null>(null);
   const [courseHasAccess, setCourseHasAccess] = useState(false);
@@ -1115,10 +1118,37 @@ export default function LearningHub({
         workbook: { _id: string; title: string; sheets?: Array<{ sheetId: string; name: string }> };
       }>(`/workbooks/${workbookId}`, { token });
       setSelectedWorkbook(response.workbook);
+      setSelectedSheetId(response.workbook.sheets?.[0]?.sheetId || '');
     } catch (requestError) {
       setError(requestError instanceof Error
         ? requestError.message
         : 'Unable to load workbook.');
+    } finally {
+      setWorkbooksLoading(false);
+    }
+  };
+
+  const saveWorkbookCell = async () => {
+    if (!selectedWorkbook || !selectedSheetId) return;
+    setWorkbooksLoading(true);
+    setError('');
+    try {
+      await apiRequest(`/workbooks/${selectedWorkbook._id}/cells/batch`, {
+        token,
+        method: 'PATCH',
+        body: {
+          sheetId: selectedSheetId,
+          mutations: [{
+            address: cellAddress,
+            v: cellValue,
+          }],
+        },
+      });
+      setNotice(`Saved ${cellAddress}`);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to save workbook cell.');
     } finally {
       setWorkbooksLoading(false);
     }
@@ -2002,8 +2032,33 @@ export default function LearningHub({
               <View style={styles.card}>
                 <Text style={styles.cardTitle}>{selectedWorkbook.title}</Text>
                 {(selectedWorkbook.sheets || []).map((sheet) => (
-                  <Text key={sheet.sheetId} style={styles.bodyText}>{sheet.name}</Text>
+                  <Pressable
+                    key={sheet.sheetId}
+                    onPress={() => setSelectedSheetId(sheet.sheetId)}
+                    style={[styles.lessonRow, selectedSheetId === sheet.sheetId && styles.lessonRowActive]}
+                  >
+                    <Text style={styles.cardTitle}>{sheet.name}</Text>
+                  </Pressable>
                 ))}
+                <Text style={styles.label}>Cell address</Text>
+                <TextInput
+                  autoCapitalize="none"
+                  onChangeText={setCellAddress}
+                  placeholder="row:0:0"
+                  style={styles.input}
+                  value={cellAddress}
+                />
+                <Text style={styles.label}>Cell value</Text>
+                <TextInput
+                  onChangeText={setCellValue}
+                  style={styles.input}
+                  value={cellValue}
+                />
+                <ActionButton
+                  title={workbooksLoading ? 'Saving...' : 'Save cell'}
+                  onPress={() => { void saveWorkbookCell(); }}
+                  disabled={workbooksLoading || !selectedSheetId || !/^row:\d+:\d+$/.test(cellAddress)}
+                />
                 <ActionButton
                   title="Back to workbook list"
                   onPress={() => setSelectedWorkbook(null)}
