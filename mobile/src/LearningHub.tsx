@@ -16,7 +16,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as Network from 'expo-network';
 import * as SecureStore from 'expo-secure-store';
 import * as Sharing from 'expo-sharing';
-import { ApiError, apiRequest, getApiUrl } from './api';
+import { ApiError, apiRequest, getApiUrl, uploadProfilePhoto } from './api';
 import {
   cacheOfflineValue,
   clearExpiredOfflineData,
@@ -448,6 +448,7 @@ export default function LearningHub({
     schoolName: 'LMS',
   });
   const [savingBranding, setSavingBranding] = useState(false);
+  const [profilePhotoUri, setProfilePhotoUri] = useState('');
   const [twoFactorMethods, setTwoFactorMethods] = useState<string[]>([]);
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const [twoFactorSetupRequired, setTwoFactorSetupRequired] = useState(false);
@@ -1137,6 +1138,43 @@ export default function LearningHub({
       setError(requestError instanceof Error
         ? requestError.message
         : 'Unable to save profile.');
+    } finally {
+      setSavingProfile(false);
+    }
+  };
+
+  const chooseProfilePhoto = async () => {
+    setError('');
+    const result = await DocumentPicker.getDocumentAsync({
+      type: ['image/jpeg', 'image/png', 'image/webp'],
+      copyToCacheDirectory: true,
+    });
+    if (result.canceled || !result.assets[0]) return;
+    const asset = result.assets[0];
+    if (asset.size && asset.size > 5 * 1024 * 1024) {
+      setError('Choose a profile photo no larger than 5 MB.');
+      return;
+    }
+    setProfilePhotoUri(asset.uri);
+  };
+
+  const saveProfilePhoto = async () => {
+    if (!profilePhotoUri) return;
+    setSavingProfile(true);
+    setError('');
+    try {
+      const response = await uploadProfilePhoto<{ user: AuthUser; message: string }>(
+        profilePhotoUri,
+        token,
+        profileDraft,
+      );
+      onUserRefresh(response.user);
+      setNotice(response.message);
+      setProfilePhotoUri('');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to upload profile photo.');
     } finally {
       setSavingProfile(false);
     }
@@ -1837,6 +1875,25 @@ export default function LearningHub({
       setError(requestError instanceof Error
         ? requestError.message
         : 'Unable to archive course.');
+    } finally {
+      setUpdatingAdminCourseId('');
+    }
+  };
+
+  const deleteAdminCourse = async (courseId: string) => {
+    setUpdatingAdminCourseId(courseId);
+    setError('');
+    try {
+      await apiRequest(`/admin/courses/${courseId}`, {
+        token,
+        method: 'DELETE',
+      });
+      setAdminCourses((courses) => courses.filter((course) => course._id !== courseId));
+      setNotice('Course deleted.');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to delete course.');
     } finally {
       setUpdatingAdminCourseId('');
     }
@@ -2547,6 +2604,12 @@ export default function LearningHub({
                           secondary
                         />
                       ) : null}
+                      <ActionButton
+                        title={updatingAdminCourseId === course._id ? 'Removing...' : 'Delete'}
+                        onPress={() => { void deleteAdminCourse(course._id); }}
+                        disabled={updatingAdminCourseId === course._id}
+                        secondary
+                      />
                     </View>
                   ))}
                 </View>
@@ -2776,6 +2839,18 @@ export default function LearningHub({
           <>
             <Text style={styles.eyebrow}>ACCOUNT</Text>
             <Text style={styles.heading}>Edit profile</Text>
+            <ActionButton
+              title={profilePhotoUri ? 'Photo selected' : 'Choose profile photo'}
+              onPress={() => { void chooseProfilePhoto(); }}
+              secondary
+            />
+            {profilePhotoUri ? (
+              <ActionButton
+                title={savingProfile ? 'Uploading...' : 'Upload profile photo'}
+                onPress={() => { void saveProfilePhoto(); }}
+                disabled={savingProfile}
+              />
+            ) : null}
             {[
               ['firstName', 'First name'],
               ['middleName', 'Middle name'],
