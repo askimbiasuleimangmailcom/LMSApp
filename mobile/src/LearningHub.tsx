@@ -154,6 +154,17 @@ type AdminUser = {
   isActive: boolean;
 };
 
+type CoursePayment = {
+  _id: string;
+  status: string;
+  method?: string;
+  checkoutRequestId?: string;
+  paymentInstructions?: {
+    paybill?: string;
+    accountReference?: string;
+  };
+};
+
 type Screen =
   | 'home'
   | 'admin'
@@ -261,6 +272,10 @@ export default function LearningHub({
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState<'stk_push' | 'manual'>('stk_push');
+  const [paymentPhone, setPaymentPhone] = useState('');
+  const [payment, setPayment] = useState<CoursePayment | null>(null);
+  const [startingPayment, setStartingPayment] = useState(false);
   const [activeCourse, setActiveCourse] = useState<Course | null>(null);
   const [courseHasAccess, setCourseHasAccess] = useState(false);
   const [completedLessons, setCompletedLessons] = useState<string[]>([]);
@@ -825,6 +840,7 @@ export default function LearningHub({
     setCompletedLessons([]);
     setProgress(0);
     setScheduleEvents([]);
+    setPayment(null);
     try {
       const courseResult = await fetchWithCache(
         CACHE_COURSE_KEY(courseId),
@@ -867,6 +883,43 @@ export default function LearningHub({
       setError(requestError instanceof Error ? requestError.message : 'Unable to load this course');
     } finally {
       setLoadingCourse(false);
+    }
+  };
+
+  const enrollInCourse = async () => {
+    if (!activeCourse) return;
+    setStartingPayment(true);
+    setError('');
+    try {
+      if (activeCourse.accessType === 'free') {
+        await apiRequest('/enrollments', {
+          token,
+          method: 'POST',
+          body: { courseId: activeCourse._id },
+        });
+        setNotice('Successfully enrolled');
+        await openCourse(activeCourse._id);
+        return;
+      }
+      const response = await apiRequest<{ payment: CoursePayment }>('/payments', {
+        token,
+        method: 'POST',
+        body: {
+          courseId: activeCourse._id,
+          method: paymentMethod,
+          ...(paymentMethod === 'stk_push' ? { phoneNumber: paymentPhone } : {}),
+        },
+      });
+      setPayment(response.payment);
+      setNotice(paymentMethod === 'stk_push'
+        ? 'M-PESA request sent. Enter your PIN on your phone.'
+        : 'Payment is pending. Complete M-PESA manual payment using the instructions.');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to start course payment.');
+    } finally {
+      setStartingPayment(false);
     }
   };
 
@@ -1739,7 +1792,66 @@ export default function LearningHub({
                       </>
                     ) : null}
                     {!courseHasAccess ? (
-                      <Text style={styles.notice}>Course content is unavailable for this account. The server did not grant course access.</Text>
+                      <>
+                        <Text style={styles.notice}>Course content is unavailable for this account.</Text>
+                        {isStudent ? (
+                          <View style={styles.card}>
+                            <Text style={styles.cardTitle}>Enroll in this course</Text>
+                            {activeCourse.accessType !== 'free' ? (
+                              <>
+                                <View style={styles.switcher}>
+                                  <ActionButton
+                                    title="M-PESA PIN"
+                                    onPress={() => setPaymentMethod('stk_push')}
+                                    secondary={paymentMethod !== 'stk_push'}
+                                  />
+                                  <ActionButton
+                                    title="Manual M-PESA"
+                                    onPress={() => setPaymentMethod('manual')}
+                                    secondary={paymentMethod !== 'manual'}
+                                  />
+                                </View>
+                                {paymentMethod === 'stk_push' ? (
+                                  <>
+                                    <Text style={styles.label}>M-PESA phone number</Text>
+                                    <TextInput
+                                      keyboardType="phone-pad"
+                                      onChangeText={setPaymentPhone}
+                                      placeholder="2547..."
+                                      style={styles.input}
+                                      value={paymentPhone}
+                                    />
+                                  </>
+                                ) : null}
+                              </>
+                            ) : null}
+                            {payment ? (
+                              <View style={styles.noticeCard}>
+                                <Text style={styles.cardTitle}>Payment status: {payment.status}</Text>
+                                {payment.paymentInstructions?.paybill ? (
+                                  <Text style={styles.bodyText}>
+                                    Paybill: {payment.paymentInstructions.paybill}
+                                  </Text>
+                                ) : null}
+                                {payment.paymentInstructions?.accountReference ? (
+                                  <Text style={styles.bodyText}>
+                                    Account: {payment.paymentInstructions.accountReference}
+                                  </Text>
+                                ) : null}
+                              </View>
+                            ) : null}
+                            <ActionButton
+                              title={startingPayment
+                                ? 'Starting...'
+                                : activeCourse.accessType === 'free'
+                                  ? 'Enroll'
+                                  : 'Start payment'}
+                              onPress={() => { void enrollInCourse(); }}
+                              disabled={startingPayment || (paymentMethod === 'stk_push' && !paymentPhone.trim())}
+                            />
+                          </View>
+                        ) : null}
+                      </>
                     ) : lessons.length ? (
                       <>
                         <Text style={styles.sectionTitle}>Lessons</Text>
@@ -2056,6 +2168,7 @@ const styles = StyleSheet.create({
   retryText: { color: '#b42318', fontSize: 13, fontWeight: '700' },
   storageWarning: { padding: 12, borderRadius: 10, backgroundColor: '#fffaeb', color: '#b54708', fontSize: 13, lineHeight: 19 },
   notice: { color: '#b54708', fontSize: 13, lineHeight: 19 },
+  noticeCard: { padding: 12, borderRadius: 10, backgroundColor: '#fffaeb', gap: 5 },
   draftStatus: { color: '#b54708', fontSize: 11, fontWeight: '800' },
   formField: { gap: 6 },
   label: { color: '#344054', fontSize: 13, fontWeight: '700' },
