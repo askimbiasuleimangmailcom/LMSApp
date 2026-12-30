@@ -52,6 +52,8 @@ type Lesson = {
   content: string;
   duration: number;
   videoUrl?: string;
+  objectives?: string[];
+  keyTakeaways?: string[];
   chapterTitle: string;
   subchapterTitle: string;
 };
@@ -466,6 +468,8 @@ export default function LearningHub({
   const [courseEditStatus, setCourseEditStatus] = useState('published');
   const [lessonVideoUrl, setLessonVideoUrl] = useState('');
   const [lessonDuration, setLessonDuration] = useState('1');
+  const [lessonObjectives, setLessonObjectives] = useState('');
+  const [lessonTakeaways, setLessonTakeaways] = useState('');
   const [twoFactorMethods, setTwoFactorMethods] = useState<string[]>([]);
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const [twoFactorSetupRequired, setTwoFactorSetupRequired] = useState(false);
@@ -1497,6 +1501,8 @@ export default function LearningHub({
     setLessonEditText(lesson.content || '');
     setLessonVideoUrl(lesson.videoUrl || '');
     setLessonDuration(String(lesson.duration || 1));
+    setLessonObjectives((lesson.objectives || []).join('\n'));
+    setLessonTakeaways((lesson.keyTakeaways || []).join('\n'));
   };
 
   const saveCourseLessonEdit = async () => {
@@ -1507,6 +1513,8 @@ export default function LearningHub({
       content: lessonEditText,
       videoUrl: lessonVideoUrl,
       duration: Number(lessonDuration) || 1,
+      objectives: lessonObjectives.split(/\r?\n/).map((value) => value.trim()).filter(Boolean),
+      keyTakeaways: lessonTakeaways.split(/\r?\n/).map((value) => value.trim()).filter(Boolean),
     });
   };
 
@@ -4126,6 +4134,22 @@ export default function LearningHub({
                                   onChangeText={setLessonDuration}
                                   style={styles.input}
                                   value={lessonDuration}
+                                />
+                                <Text style={styles.label}>Objectives (one per line)</Text>
+                                <TextInput
+                                  multiline
+                                  numberOfLines={4}
+                                  onChangeText={setLessonObjectives}
+                                  style={[styles.input, styles.textArea]}
+                                  value={lessonObjectives}
+                                />
+                                <Text style={styles.label}>Key takeaways (one per line)</Text>
+                                <TextInput
+                                  multiline
+                                  numberOfLines={4}
+                                  onChangeText={setLessonTakeaways}
+                                  style={[styles.input, styles.textArea]}
+                                  value={lessonTakeaways}
                                 />
                                 <View style={styles.switcher}>
                                   {['<p>', '<strong>', '<ul><li>', '<br/>'].map((markup) => (
