@@ -171,6 +171,7 @@ type Screen =
   | 'admin-users'
   | 'profile'
   | 'security'
+  | 'create-course'
   | 'courses'
   | 'announcements'
   | 'course'
@@ -276,6 +277,15 @@ export default function LearningHub({
   const [paymentPhone, setPaymentPhone] = useState('');
   const [payment, setPayment] = useState<CoursePayment | null>(null);
   const [startingPayment, setStartingPayment] = useState(false);
+  const [courseDraft, setCourseDraft] = useState({
+    title: '',
+    description: '',
+    status: 'published',
+    accessType: 'free',
+    priceKes: '0',
+    subscriptionDays: '30',
+  });
+  const [savingCourse, setSavingCourse] = useState(false);
   const [activeCourse, setActiveCourse] = useState<Course | null>(null);
   const [courseHasAccess, setCourseHasAccess] = useState(false);
   const [completedLessons, setCompletedLessons] = useState<string[]>([]);
@@ -923,6 +933,51 @@ export default function LearningHub({
     }
   };
 
+  const createCourse = async () => {
+    setSavingCourse(true);
+    setError('');
+    try {
+      const priceKes = Number(courseDraft.priceKes);
+      const subscriptionDays = Number(courseDraft.subscriptionDays);
+      if (!courseDraft.title.trim()) throw new Error('Enter a course title.');
+      if (courseDraft.accessType !== 'free' && (!Number.isInteger(priceKes) || priceKes < 1)) {
+        throw new Error('Enter a whole-number price greater than 0 KES.');
+      }
+      if (
+        courseDraft.accessType === 'subscription'
+        && (!Number.isInteger(subscriptionDays) || subscriptionDays < 1 || subscriptionDays > 3650)
+      ) {
+        throw new Error('Set a subscription term between 1 and 3,650 days.');
+      }
+      const response = await apiRequest<{ course: Course }>('/courses', {
+        token,
+        method: 'POST',
+        body: {
+          ...courseDraft,
+          priceKes,
+          subscriptionDays,
+        },
+      });
+      setNotice(`Course created: ${response.course.title}`);
+      setCourseDraft({
+        title: '',
+        description: '',
+        status: 'published',
+        accessType: 'free',
+        priceKes: '0',
+        subscriptionDays: '30',
+      });
+      setReloadHome((value) => value + 1);
+      setScreen('courses');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to create course.');
+    } finally {
+      setSavingCourse(false);
+    }
+  };
+
   const loadSchedule = async () => {
     if (!activeCourse) return;
     setLoadingSchedule(true);
@@ -1332,8 +1387,8 @@ export default function LearningHub({
   );
 
   const isMainScreen = screen === 'home' || screen === 'admin' || screen === 'admin-users'
-    || screen === 'profile' || screen === 'security' || screen === 'courses'
-    || screen === 'announcements';
+    || screen === 'profile' || screen === 'security' || screen === 'create-course'
+    || screen === 'courses' || screen === 'announcements';
   const assignmentDraft = activeAssignment
     ? offlineDrafts.find((draft) => draft.id === `assignment:${activeAssignment._id}`)
     : undefined;
@@ -1405,6 +1460,9 @@ export default function LearningHub({
             : null}
           {user.role === 'admin' || user.role === 'superadmin'
             ? navButton('Users', 'admin-users')
+            : null}
+          {user.role === 'instructor' || user.role === 'admin' || user.role === 'superadmin'
+            ? navButton('Create', 'create-course')
             : null}
           {navButton('Courses', 'courses')}
           {navButton('Announcements', 'announcements')}
@@ -1634,6 +1692,65 @@ export default function LearningHub({
                 Two-factor setup and verification are available during sign-in. Full 2FA management is available in the web app.
               </Text>
             </View>
+          </>
+        ) : null}
+
+        {screen === 'create-course' ? (
+          <>
+            <Text style={styles.eyebrow}>INSTRUCTOR TOOL</Text>
+            <Text style={styles.heading}>Create course</Text>
+            <Text style={styles.label}>Title</Text>
+            <TextInput
+              onChangeText={(value) => setCourseDraft((current) => ({ ...current, title: value }))}
+              style={styles.input}
+              value={courseDraft.title}
+            />
+            <Text style={styles.label}>Description</Text>
+            <TextInput
+              multiline
+              numberOfLines={6}
+              onChangeText={(value) => setCourseDraft((current) => ({ ...current, description: value }))}
+              style={[styles.input, styles.textArea]}
+              value={courseDraft.description}
+            />
+            <Text style={styles.label}>Access type</Text>
+            <View style={styles.switcher}>
+              {(['free', 'paid', 'subscription'] as const).map((accessType) => (
+                <ActionButton
+                  key={accessType}
+                  title={accessType}
+                  onPress={() => setCourseDraft((current) => ({ ...current, accessType }))}
+                  secondary={courseDraft.accessType !== accessType}
+                />
+              ))}
+            </View>
+            {courseDraft.accessType !== 'free' ? (
+              <>
+                <Text style={styles.label}>Price (KES)</Text>
+                <TextInput
+                  keyboardType="number-pad"
+                  onChangeText={(value) => setCourseDraft((current) => ({ ...current, priceKes: value }))}
+                  style={styles.input}
+                  value={courseDraft.priceKes}
+                />
+              </>
+            ) : null}
+            {courseDraft.accessType === 'subscription' ? (
+              <>
+                <Text style={styles.label}>Subscription days</Text>
+                <TextInput
+                  keyboardType="number-pad"
+                  onChangeText={(value) => setCourseDraft((current) => ({ ...current, subscriptionDays: value }))}
+                  style={styles.input}
+                  value={courseDraft.subscriptionDays}
+                />
+              </>
+            ) : null}
+            <ActionButton
+              title={savingCourse ? 'Creating...' : 'Create course'}
+              onPress={() => { void createCourse(); }}
+              disabled={savingCourse || !courseDraft.title.trim()}
+            />
           </>
         ) : null}
 
