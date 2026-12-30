@@ -378,6 +378,12 @@ export default function LearningHub({
   const [classNameDraft, setClassNameDraft] = useState('');
   const [classGrade, setClassGrade] = useState('');
   const [classCapacity, setClassCapacity] = useState('30');
+  const [timetableClassId, setTimetableClassId] = useState('');
+  const [timetableDay, setTimetableDay] = useState('Monday');
+  const [timetableStart, setTimetableStart] = useState('08:00');
+  const [timetableEnd, setTimetableEnd] = useState('09:00');
+  const [timetableSubject, setTimetableSubject] = useState('');
+  const [timetableLocation, setTimetableLocation] = useState('');
   const [announcementTitle, setAnnouncementTitle] = useState('');
   const [announcementBody, setAnnouncementBody] = useState('');
   const [announcementSaving, setAnnouncementSaving] = useState(false);
@@ -1552,6 +1558,34 @@ export default function LearningHub({
     }
   };
 
+  const createTimetableEntry = async () => {
+    setSchoolRecordsLoading(true);
+    setError('');
+    try {
+      await apiRequest('/school/timetable', {
+        token,
+        method: 'POST',
+        body: {
+          classId: timetableClassId,
+          dayOfWeek: timetableDay,
+          startTime: timetableStart,
+          endTime: timetableEnd,
+          subject: timetableSubject,
+          location: timetableLocation,
+        },
+      });
+      setNotice('Timetable entry created.');
+      setTimetableSubject('');
+      setTimetableLocation('');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to create timetable entry.');
+    } finally {
+      setSchoolRecordsLoading(false);
+    }
+  };
+
   const saveWorkbookCell = async () => {
     if (!selectedWorkbook || !selectedSheetId) return;
     setWorkbooksLoading(true);
@@ -2618,6 +2652,26 @@ export default function LearningHub({
                     title="Create class"
                     onPress={() => { void createSchoolClass(); }}
                     disabled={!classNameDraft || !classGrade}
+                  />
+                </View>
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>Create timetable entry</Text>
+                  <Text style={styles.label}>Class ID</Text>
+                  <TextInput autoCapitalize="none" onChangeText={setTimetableClassId} style={styles.input} value={timetableClassId} />
+                  <Text style={styles.label}>Day</Text>
+                  <TextInput onChangeText={setTimetableDay} style={styles.input} value={timetableDay} />
+                  <Text style={styles.label}>Start time (HH:MM)</Text>
+                  <TextInput onChangeText={setTimetableStart} style={styles.input} value={timetableStart} />
+                  <Text style={styles.label}>End time (HH:MM)</Text>
+                  <TextInput onChangeText={setTimetableEnd} style={styles.input} value={timetableEnd} />
+                  <Text style={styles.label}>Subject</Text>
+                  <TextInput onChangeText={setTimetableSubject} style={styles.input} value={timetableSubject} />
+                  <Text style={styles.label}>Location</Text>
+                  <TextInput onChangeText={setTimetableLocation} style={styles.input} value={timetableLocation} />
+                  <ActionButton
+                    title="Create timetable entry"
+                    onPress={() => { void createTimetableEntry(); }}
+                    disabled={!timetableClassId || !timetableSubject || !timetableStart || !timetableEnd}
                   />
                 </View>
               </>
