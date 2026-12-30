@@ -372,6 +372,12 @@ export default function LearningHub({
   const [resultSubject, setResultSubject] = useState('');
   const [resultMarks, setResultMarks] = useState('');
   const [resultMaxMarks, setResultMaxMarks] = useState('100');
+  const [studentFirstName, setStudentFirstName] = useState('');
+  const [studentLastName, setStudentLastName] = useState('');
+  const [studentClassId, setStudentClassId] = useState('');
+  const [classNameDraft, setClassNameDraft] = useState('');
+  const [classGrade, setClassGrade] = useState('');
+  const [classCapacity, setClassCapacity] = useState('30');
   const [announcementTitle, setAnnouncementTitle] = useState('');
   const [announcementBody, setAnnouncementBody] = useState('');
   const [announcementSaving, setAnnouncementSaving] = useState(false);
@@ -1495,6 +1501,57 @@ export default function LearningHub({
     }
   };
 
+  const createSchoolStudent = async () => {
+    setSchoolRecordsLoading(true);
+    setError('');
+    try {
+      await apiRequest('/school/students', {
+        token,
+        method: 'POST',
+        body: {
+          firstName: studentFirstName,
+          lastName: studentLastName,
+          class: studentClassId,
+        },
+      });
+      setStudentFirstName('');
+      setStudentLastName('');
+      setStudentClassId('');
+      setNotice('School student created.');
+      await openSchool();
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to create school student.');
+      setSchoolRecordsLoading(false);
+    }
+  };
+
+  const createSchoolClass = async () => {
+    setSchoolRecordsLoading(true);
+    setError('');
+    try {
+      await apiRequest('/school/classes', {
+        token,
+        method: 'POST',
+        body: {
+          name: classNameDraft,
+          grade: classGrade,
+          capacity: Number(classCapacity),
+        },
+      });
+      setClassNameDraft('');
+      setClassGrade('');
+      setNotice('School class created.');
+      await openSchool();
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to create school class.');
+      setSchoolRecordsLoading(false);
+    }
+  };
+
   const saveWorkbookCell = async () => {
     if (!selectedWorkbook || !selectedSheetId) return;
     setWorkbooksLoading(true);
@@ -2531,6 +2588,38 @@ export default function LearningHub({
                     ))}
                   </View>
                 ) : null}
+              </>
+            ) : null}
+            {user.role === 'admin' || user.role === 'superadmin' ? (
+              <>
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>Create student</Text>
+                  <Text style={styles.label}>First name</Text>
+                  <TextInput onChangeText={setStudentFirstName} style={styles.input} value={studentFirstName} />
+                  <Text style={styles.label}>Last name</Text>
+                  <TextInput onChangeText={setStudentLastName} style={styles.input} value={studentLastName} />
+                  <Text style={styles.label}>Class ID</Text>
+                  <TextInput autoCapitalize="none" onChangeText={setStudentClassId} style={styles.input} value={studentClassId} />
+                  <ActionButton
+                    title="Create student"
+                    onPress={() => { void createSchoolStudent(); }}
+                    disabled={!studentFirstName || !studentLastName || !studentClassId}
+                  />
+                </View>
+                <View style={styles.card}>
+                  <Text style={styles.cardTitle}>Create class</Text>
+                  <Text style={styles.label}>Class name</Text>
+                  <TextInput onChangeText={setClassNameDraft} style={styles.input} value={classNameDraft} />
+                  <Text style={styles.label}>Grade</Text>
+                  <TextInput onChangeText={setClassGrade} style={styles.input} value={classGrade} />
+                  <Text style={styles.label}>Capacity</Text>
+                  <TextInput keyboardType="number-pad" onChangeText={setClassCapacity} style={styles.input} value={classCapacity} />
+                  <ActionButton
+                    title="Create class"
+                    onPress={() => { void createSchoolClass(); }}
+                    disabled={!classNameDraft || !classGrade}
+                  />
+                </View>
               </>
             ) : null}
             <View style={styles.switcher}>
