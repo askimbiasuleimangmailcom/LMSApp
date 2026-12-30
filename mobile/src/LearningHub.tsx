@@ -1470,6 +1470,10 @@ export default function LearningHub({
     });
   };
 
+  const updateSelectedLessonContent = (value: string) => {
+    setLessonEditText(value);
+  };
+
   const chooseCourseThumbnail = async () => {
     setError('');
     const result = await DocumentPicker.getDocumentAsync({
@@ -4015,6 +4019,16 @@ export default function LearningHub({
                                   style={[styles.input, styles.textArea]}
                                   value={lessonEditText || selectedLesson.content || ''}
                                 />
+                                <View style={styles.switcher}>
+                                  {['<p>', '<strong>', '<ul><li>', '<br/>'].map((markup) => (
+                                    <ActionButton
+                                      key={markup}
+                                      title={markup}
+                                      onPress={() => updateSelectedLessonContent(`${lessonEditText || selectedLesson.content || ''}${markup}`)}
+                                      secondary
+                                    />
+                                  ))}
+                                </View>
                                 <ActionButton
                                   title={loadingSection ? 'Saving...' : 'Save lesson'}
                                   onPress={() => { void saveCourseLessonEdit(); }}
