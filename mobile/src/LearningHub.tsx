@@ -472,6 +472,9 @@ export default function LearningHub({
   const [courseEditSubscriptionDays, setCourseEditSubscriptionDays] = useState('30');
   const [resourceTitle, setResourceTitle] = useState('');
   const [resourceUrl, setResourceUrl] = useState('');
+  const [scheduleTitle, setScheduleTitle] = useState('');
+  const [scheduleStartsAt, setScheduleStartsAt] = useState('');
+  const [scheduleEndsAt, setScheduleEndsAt] = useState('');
   const [lessonVideoUrl, setLessonVideoUrl] = useState('');
   const [lessonDuration, setLessonDuration] = useState('1');
   const [lessonObjectives, setLessonObjectives] = useState('');
@@ -2289,6 +2292,35 @@ export default function LearningHub({
     }
   };
 
+  const createScheduleEvent = async () => {
+    if (!activeCourse) return;
+    setLoadingSchedule(true);
+    setError('');
+    try {
+      await apiRequest('/learning-tools/schedule', {
+        token,
+        method: 'POST',
+        body: {
+          courseId: activeCourse._id,
+          title: scheduleTitle,
+          startsAt: new Date(scheduleStartsAt).toISOString(),
+          ...(scheduleEndsAt ? { endsAt: new Date(scheduleEndsAt).toISOString() } : {}),
+        },
+      });
+      setScheduleTitle('');
+      setScheduleStartsAt('');
+      setScheduleEndsAt('');
+      setNotice('Schedule event created.');
+      await loadSchedule();
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to create schedule event.');
+    } finally {
+      setLoadingSchedule(false);
+    }
+  };
+
   const loadResources = async () => {
     if (!activeCourse) return;
     setScreen('resources');
@@ -3945,6 +3977,32 @@ export default function LearningHub({
                 {showSchedule ? (
                   <>
                     {loadingSchedule ? <ActivityIndicator color={brand} /> : null}
+                    {!isStudent ? (
+                      <View style={styles.card}>
+                        <Text style={styles.cardTitle}>Add schedule event</Text>
+                        <Text style={styles.label}>Title</Text>
+                        <TextInput onChangeText={setScheduleTitle} style={styles.input} value={scheduleTitle} />
+                        <Text style={styles.label}>Starts (YYYY-MM-DDTHH:mm)</Text>
+                        <TextInput
+                          autoCapitalize="none"
+                          onChangeText={setScheduleStartsAt}
+                          style={styles.input}
+                          value={scheduleStartsAt}
+                        />
+                        <Text style={styles.label}>Ends (optional)</Text>
+                        <TextInput
+                          autoCapitalize="none"
+                          onChangeText={setScheduleEndsAt}
+                          style={styles.input}
+                          value={scheduleEndsAt}
+                        />
+                        <ActionButton
+                          title="Create event"
+                          onPress={() => { void createScheduleEvent(); }}
+                          disabled={!scheduleTitle || !scheduleStartsAt}
+                        />
+                      </View>
+                    ) : null}
                     {scheduleEvents.map((event) => (
                       <View key={event._id} style={styles.card}>
                         <Text style={styles.cardTitle}>{event.title}</Text>
