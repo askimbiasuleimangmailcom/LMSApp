@@ -2307,6 +2307,29 @@ export default function LearningHub({
     }
   };
 
+  const deleteCustomTable = async (tableId: string) => {
+    setSchoolRecordsLoading(true);
+    setError('');
+    try {
+      await apiRequest(`/school/custom-tables/${tableId}`, {
+        token,
+        method: 'DELETE',
+      });
+      setCustomTables((tables) => tables.filter((table) => table._id !== tableId));
+      if (selectedCustomTableId === tableId) {
+        setSelectedCustomTableId('');
+        setCustomTableRows([]);
+      }
+      setNotice('Custom table deleted.');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to delete custom table.');
+    } finally {
+      setSchoolRecordsLoading(false);
+    }
+  };
+
   const loadSchoolAudit = async () => {
     setSchoolRecordsLoading(true);
     setError('');
@@ -4062,6 +4085,12 @@ export default function LearningHub({
                       style={[styles.card, selectedCustomTableId === table._id && styles.lessonRowActive]}
                     >
                       <Text style={styles.cardTitle}>{table.name}</Text>
+                      <Pressable
+                        onPress={() => { void deleteCustomTable(table._id); }}
+                        disabled={schoolRecordsLoading}
+                      >
+                        <Text style={styles.errorText}>Delete table</Text>
+                      </Pressable>
                     </Pressable>
                   ))}
                   {customTableRows.map((row) => (
