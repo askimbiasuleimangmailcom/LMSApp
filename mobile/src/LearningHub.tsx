@@ -458,6 +458,7 @@ export default function LearningHub({
   const [lessonEditText, setLessonEditText] = useState('');
   const [lessonEditTitle, setLessonEditTitle] = useState('');
   const [courseThumbnailUri, setCourseThumbnailUri] = useState('');
+  const [courseThumbnailOrientation, setCourseThumbnailOrientation] = useState('auto');
   const [twoFactorMethods, setTwoFactorMethods] = useState<string[]>([]);
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const [twoFactorSetupRequired, setTwoFactorSetupRequired] = useState(false);
@@ -1501,7 +1502,10 @@ export default function LearningHub({
       await apiRequest(`/courses/${activeCourse._id}`, {
         token,
         method: 'PUT',
-        body: { thumbnail: response.thumbnail },
+        body: {
+          thumbnail: response.thumbnail,
+          thumbnailOrientation: courseThumbnailOrientation,
+        },
       });
       setActiveCourse((course) => course ? { ...course, thumbnail: response.thumbnail } : course);
       setCourseThumbnailUri('');
@@ -3831,6 +3835,17 @@ export default function LearningHub({
                             disabled={loadingSection}
                           />
                         ) : null}
+                        <Text style={styles.label}>Thumbnail orientation</Text>
+                        <View style={styles.switcher}>
+                          {['auto', 'landscape', 'portrait'].map((orientation) => (
+                            <ActionButton
+                              key={orientation}
+                              title={orientation}
+                              onPress={() => setCourseThumbnailOrientation(orientation)}
+                              secondary={courseThumbnailOrientation !== orientation}
+                            />
+                          ))}
+                        </View>
                       </>
                     ) : null}
                     {isStudent ? (
