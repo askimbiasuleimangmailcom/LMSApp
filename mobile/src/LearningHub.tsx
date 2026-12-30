@@ -67,6 +67,7 @@ type Course = {
   status: string;
   accessType: string;
   priceKes: number;
+  subscriptionDays?: number;
   accessExpiresAt?: string | null;
   lessonCount?: number;
   lessons?: Lesson[];
@@ -466,6 +467,9 @@ export default function LearningHub({
   const [courseEditTitle, setCourseEditTitle] = useState('');
   const [courseEditDescription, setCourseEditDescription] = useState('');
   const [courseEditStatus, setCourseEditStatus] = useState('published');
+  const [courseEditAccessType, setCourseEditAccessType] = useState('free');
+  const [courseEditPrice, setCourseEditPrice] = useState('0');
+  const [courseEditSubscriptionDays, setCourseEditSubscriptionDays] = useState('30');
   const [lessonVideoUrl, setLessonVideoUrl] = useState('');
   const [lessonDuration, setLessonDuration] = useState('1');
   const [lessonObjectives, setLessonObjectives] = useState('');
@@ -1305,6 +1309,9 @@ export default function LearningHub({
       setCourseEditTitle(response.course.title);
       setCourseEditDescription(response.course.description || '');
       setCourseEditStatus(response.course.status || 'published');
+      setCourseEditAccessType(response.course.accessType || 'free');
+      setCourseEditPrice(String(response.course.priceKes || 0));
+      setCourseEditSubscriptionDays(String(response.course.subscriptionDays || 30));
       setCourseHasAccess(response.hasAccess);
       setSelectedLessonId(response.course.lessons?.[0]?._id || '');
       if (user.role === 'student' && response.hasAccess) {
@@ -1369,6 +1376,9 @@ export default function LearningHub({
           title: courseEditTitle,
           description: courseEditDescription,
           status: courseEditStatus,
+          accessType: courseEditAccessType,
+          priceKes: Number(courseEditPrice),
+          subscriptionDays: Number(courseEditSubscriptionDays),
         },
       });
       setActiveCourse(response.course);
@@ -3910,6 +3920,39 @@ export default function LearningHub({
                             />
                           ))}
                         </View>
+                        <Text style={styles.label}>Access type</Text>
+                        <View style={styles.switcher}>
+                          {['free', 'paid', 'subscription'].map((accessType) => (
+                            <ActionButton
+                              key={accessType}
+                              title={accessType}
+                              onPress={() => setCourseEditAccessType(accessType)}
+                              secondary={courseEditAccessType !== accessType}
+                            />
+                          ))}
+                        </View>
+                        {courseEditAccessType !== 'free' ? (
+                          <>
+                            <Text style={styles.label}>Price (KES)</Text>
+                            <TextInput
+                              keyboardType="number-pad"
+                              onChangeText={setCourseEditPrice}
+                              style={styles.input}
+                              value={courseEditPrice}
+                            />
+                          </>
+                        ) : null}
+                        {courseEditAccessType === 'subscription' ? (
+                          <>
+                            <Text style={styles.label}>Subscription days</Text>
+                            <TextInput
+                              keyboardType="number-pad"
+                              onChangeText={setCourseEditSubscriptionDays}
+                              style={styles.input}
+                              value={courseEditSubscriptionDays}
+                            />
+                          </>
+                        ) : null}
                         <ActionButton
                           title={loadingSection ? 'Saving...' : 'Save course details'}
                           onPress={() => { void saveManagedCourse(); }}
