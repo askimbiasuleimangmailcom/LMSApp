@@ -182,6 +182,7 @@ type Screen =
   | 'admin'
   | 'admin-users'
   | 'permissions'
+  | 'branding'
   | 'profile'
   | 'security'
   | 'create-course'
@@ -367,6 +368,13 @@ export default function LearningHub({
   const [rolePermissions, setRolePermissions] = useState<Record<string, Record<string, boolean>>>({});
   const [permissionRole, setPermissionRole] = useState('student');
   const [savingPermissions, setSavingPermissions] = useState(false);
+  const [brandingSettings, setBrandingSettings] = useState({
+    primaryColor: '#3157d5',
+    backgroundColor: '',
+    textColor: '',
+    schoolName: 'LMS',
+  });
+  const [savingBranding, setSavingBranding] = useState(false);
   const [twoFactorMethods, setTwoFactorMethods] = useState<string[]>([]);
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const [twoFactorSetupRequired, setTwoFactorSetupRequired] = useState(false);
@@ -928,6 +936,54 @@ export default function LearningHub({
         : 'Unable to save permissions.');
     } finally {
       setSavingPermissions(false);
+    }
+  };
+
+  const openBranding = async () => {
+    setScreen('branding');
+    setError('');
+    try {
+      const response = await apiRequest<{
+        primaryColor?: string;
+        backgroundColor?: string;
+        textColor?: string;
+        schoolName?: string;
+      }>('/branding', { token });
+      setBrandingSettings({
+        primaryColor: response.primaryColor || '#3157d5',
+        backgroundColor: response.backgroundColor || '',
+        textColor: response.textColor || '',
+        schoolName: response.schoolName || 'LMS',
+      });
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to load branding settings.');
+    }
+  };
+
+  const saveBranding = async () => {
+    setSavingBranding(true);
+    setError('');
+    try {
+      await apiRequest('/branding', {
+        token,
+        method: 'PATCH',
+        body: {
+          primaryColor: brandingSettings.primaryColor,
+          backgroundColor: brandingSettings.backgroundColor || null,
+          textColor: brandingSettings.textColor || null,
+          schoolName: brandingSettings.schoolName,
+        },
+      });
+      setBrandingPrimary(brandingSettings.primaryColor);
+      setNotice('Branding settings saved.');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to save branding settings.');
+    } finally {
+      setSavingBranding(false);
     }
   };
 
@@ -1778,7 +1834,7 @@ export default function LearningHub({
   );
 
   const isMainScreen = screen === 'home' || screen === 'admin' || screen === 'admin-users'
-    || screen === 'permissions' || screen === 'profile' || screen === 'security' || screen === 'create-course'
+    || screen === 'permissions' || screen === 'branding' || screen === 'profile' || screen === 'security' || screen === 'create-course'
     || screen === 'ai' || screen === 'school' || screen === 'spreadsheets'
     || screen === 'courses' || screen === 'announcements' || screen === 'create-announcement';
   const assignmentDraft = activeAssignment
@@ -1858,6 +1914,11 @@ export default function LearningHub({
           {user.role === 'superadmin'
             ? <Pressable accessibilityRole="button" onPress={() => { void openPermissions(); }} style={styles.navButton}>
                 <Text style={styles.navButtonText}>Permissions</Text>
+              </Pressable>
+            : null}
+          {user.role === 'superadmin'
+            ? <Pressable accessibilityRole="button" onPress={() => { void openBranding(); }} style={styles.navButton}>
+                <Text style={styles.navButtonText}>Branding</Text>
               </Pressable>
             : null}
           {user.role === 'instructor' || user.role === 'admin' || user.role === 'superadmin'
@@ -2058,6 +2119,48 @@ export default function LearningHub({
               title={savingPermissions ? 'Saving...' : 'Save role permissions'}
               onPress={() => { void saveRolePermissions(); }}
               disabled={savingPermissions}
+            />
+          </>
+        ) : null}
+
+        {screen === 'branding' ? (
+          <>
+            <Text style={styles.eyebrow}>APPEARANCE</Text>
+            <Text style={styles.heading}>Branding</Text>
+            <Text style={styles.label}>School name</Text>
+            <TextInput
+              onChangeText={(value) => setBrandingSettings((current) => ({ ...current, schoolName: value }))}
+              style={styles.input}
+              value={brandingSettings.schoolName}
+            />
+            <Text style={styles.label}>Primary color</Text>
+            <TextInput
+              autoCapitalize="none"
+              onChangeText={(value) => setBrandingSettings((current) => ({ ...current, primaryColor: value }))}
+              placeholder="#3157d5"
+              style={styles.input}
+              value={brandingSettings.primaryColor}
+            />
+            <Text style={styles.label}>Background color</Text>
+            <TextInput
+              autoCapitalize="none"
+              onChangeText={(value) => setBrandingSettings((current) => ({ ...current, backgroundColor: value }))}
+              placeholder="#f4f6fb"
+              style={styles.input}
+              value={brandingSettings.backgroundColor}
+            />
+            <Text style={styles.label}>Text color</Text>
+            <TextInput
+              autoCapitalize="none"
+              onChangeText={(value) => setBrandingSettings((current) => ({ ...current, textColor: value }))}
+              placeholder="#101828"
+              style={styles.input}
+              value={brandingSettings.textColor}
+            />
+            <ActionButton
+              title={savingBranding ? 'Saving...' : 'Save branding'}
+              onPress={() => { void saveBranding(); }}
+              disabled={savingBranding}
             />
           </>
         ) : null}
