@@ -174,6 +174,7 @@ type Screen =
   | 'create-course'
   | 'ai'
   | 'school'
+  | 'spreadsheets'
   | 'courses'
   | 'announcements'
   | 'course'
@@ -293,6 +294,9 @@ export default function LearningHub({
   const [generatingAi, setGeneratingAi] = useState(false);
   const [schoolOverview, setSchoolOverview] = useState<Record<string, unknown> | null>(null);
   const [schoolLoading, setSchoolLoading] = useState(false);
+  const [workbooks, setWorkbooks] = useState<Array<{ _id: string; title: string }>>([]);
+  const [workbookTitle, setWorkbookTitle] = useState('');
+  const [workbooksLoading, setWorkbooksLoading] = useState(false);
   const [activeCourse, setActiveCourse] = useState<Course | null>(null);
   const [courseHasAccess, setCourseHasAccess] = useState(false);
   const [completedLessons, setCompletedLessons] = useState<string[]>([]);
@@ -1024,6 +1028,42 @@ export default function LearningHub({
     }
   };
 
+  const openSpreadsheets = async () => {
+    setScreen('spreadsheets');
+    setWorkbooksLoading(true);
+    setError('');
+    try {
+      const response = await apiRequest<{ workbooks: Array<{ _id: string; title: string }> }>('/workbooks', { token });
+      setWorkbooks(response.workbooks);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to load workbooks.');
+    } finally {
+      setWorkbooksLoading(false);
+    }
+  };
+
+  const createWorkbook = async () => {
+    setWorkbooksLoading(true);
+    setError('');
+    try {
+      const response = await apiRequest<{ workbook: { _id: string; title: string } }>('/workbooks', {
+        token,
+        method: 'POST',
+        body: { title: workbookTitle.trim() || 'Untitled workbook' },
+      });
+      setWorkbooks((current) => [response.workbook, ...current]);
+      setWorkbookTitle('');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to create workbook.');
+    } finally {
+      setWorkbooksLoading(false);
+    }
+  };
+
   const loadSchedule = async () => {
     if (!activeCourse) return;
     setLoadingSchedule(true);
@@ -1434,7 +1474,8 @@ export default function LearningHub({
 
   const isMainScreen = screen === 'home' || screen === 'admin' || screen === 'admin-users'
     || screen === 'profile' || screen === 'security' || screen === 'create-course'
-    || screen === 'ai' || screen === 'school' || screen === 'courses' || screen === 'announcements';
+    || screen === 'ai' || screen === 'school' || screen === 'spreadsheets'
+    || screen === 'courses' || screen === 'announcements';
   const assignmentDraft = activeAssignment
     ? offlineDrafts.find((draft) => draft.id === `assignment:${activeAssignment._id}`)
     : undefined;
@@ -1513,6 +1554,9 @@ export default function LearningHub({
           {navButton('AI', 'ai')}
           <Pressable accessibilityRole="button" onPress={() => { void openSchool(); }} style={styles.navButton}>
             <Text style={styles.navButtonText}>School</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" onPress={() => { void openSpreadsheets(); }} style={styles.navButton}>
+            <Text style={styles.navButtonText}>Sheets</Text>
           </Pressable>
           {navButton('Courses', 'courses')}
           {navButton('Announcements', 'announcements')}
@@ -1849,6 +1893,34 @@ export default function LearningHub({
             ) : null}
             {!schoolLoading && !schoolOverview && !error ? (
               <Text style={styles.emptyText}>School data is unavailable.</Text>
+            ) : null}
+          </>
+        ) : null}
+
+        {screen === 'spreadsheets' ? (
+          <>
+            <Text style={styles.eyebrow}>WORKBOOKS</Text>
+            <Text style={styles.heading}>Spreadsheets</Text>
+            <Text style={styles.label}>New workbook title</Text>
+            <TextInput
+              onChangeText={setWorkbookTitle}
+              placeholder="Untitled workbook"
+              style={styles.input}
+              value={workbookTitle}
+            />
+            <ActionButton
+              title={workbooksLoading ? 'Working...' : 'Create workbook'}
+              onPress={() => { void createWorkbook(); }}
+              disabled={workbooksLoading}
+            />
+            {workbooksLoading ? <ActivityIndicator color={brand} /> : null}
+            {workbooks.map((workbook) => (
+              <View key={workbook._id} style={styles.card}>
+                <Text style={styles.cardTitle}>{workbook.title}</Text>
+              </View>
+            ))}
+            {!workbooksLoading && !workbooks.length && !error ? (
+              <Text style={styles.emptyText}>No workbooks are available.</Text>
             ) : null}
           </>
         ) : null}
