@@ -2937,15 +2937,21 @@ export default function LearningHub({
     setLoadingSection(true);
     setError('');
     try {
-      const response = await apiRequest<{
-        grades: Array<{
-          _id: string;
-          points?: number;
-          feedback?: string;
-          assignment?: { title?: string };
-        }>;
-      }>('/learning-tools/grades', { token });
-      setStudentGrades(response.grades);
+      const enrollmentResponse = await apiRequest<{ enrollments: Enrollment[] }>('/enrollments/my-courses', { token });
+      const courseIds = enrollmentResponse.enrollments
+        .map((enrollment) => enrollment.course?._id)
+        .filter((courseId): courseId is string => Boolean(courseId));
+      const responses = await Promise.all(courseIds.map((courseId) =>
+        apiRequest<{
+          grades: Array<{
+            _id: string;
+            points?: number;
+            feedback?: string;
+            assignment?: { title?: string };
+          }>;
+        }>(`/learning-tools/grades?courseId=${encodeURIComponent(courseId)}`, { token })
+      ));
+      setStudentGrades(responses.flatMap((response) => response.grades));
       setScreen('grades');
     } catch (requestError) {
       setError(requestError instanceof Error
