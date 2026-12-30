@@ -172,6 +172,7 @@ type Screen =
   | 'profile'
   | 'security'
   | 'create-course'
+  | 'ai'
   | 'courses'
   | 'announcements'
   | 'course'
@@ -286,6 +287,9 @@ export default function LearningHub({
     subscriptionDays: '30',
   });
   const [savingCourse, setSavingCourse] = useState(false);
+  const [aiMessage, setAiMessage] = useState('');
+  const [aiResponse, setAiResponse] = useState('');
+  const [generatingAi, setGeneratingAi] = useState(false);
   const [activeCourse, setActiveCourse] = useState<Course | null>(null);
   const [courseHasAccess, setCourseHasAccess] = useState(false);
   const [completedLessons, setCompletedLessons] = useState<string[]>([]);
@@ -978,6 +982,29 @@ export default function LearningHub({
     }
   };
 
+  const generateAi = async () => {
+    setGeneratingAi(true);
+    setError('');
+    try {
+      const response = await apiRequest<{ turn: { content?: string; assistantContent?: string }; message?: string }>('/ai/generate', {
+        token,
+        method: 'POST',
+        body: {
+          action: 'platform_assistant',
+          message: aiMessage,
+          includeLiveData: true,
+        },
+      });
+      setAiResponse(response.turn?.content || response.turn?.assistantContent || response.message || 'AI returned no text.');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to generate an AI response.');
+    } finally {
+      setGeneratingAi(false);
+    }
+  };
+
   const loadSchedule = async () => {
     if (!activeCourse) return;
     setLoadingSchedule(true);
@@ -1388,7 +1415,7 @@ export default function LearningHub({
 
   const isMainScreen = screen === 'home' || screen === 'admin' || screen === 'admin-users'
     || screen === 'profile' || screen === 'security' || screen === 'create-course'
-    || screen === 'courses' || screen === 'announcements';
+    || screen === 'ai' || screen === 'courses' || screen === 'announcements';
   const assignmentDraft = activeAssignment
     ? offlineDrafts.find((draft) => draft.id === `assignment:${activeAssignment._id}`)
     : undefined;
@@ -1464,6 +1491,7 @@ export default function LearningHub({
           {user.role === 'instructor' || user.role === 'admin' || user.role === 'superadmin'
             ? navButton('Create', 'create-course')
             : null}
+          {navButton('AI', 'ai')}
           {navButton('Courses', 'courses')}
           {navButton('Announcements', 'announcements')}
         </View>
@@ -1751,6 +1779,32 @@ export default function LearningHub({
               onPress={() => { void createCourse(); }}
               disabled={savingCourse || !courseDraft.title.trim()}
             />
+          </>
+        ) : null}
+
+        {screen === 'ai' ? (
+          <>
+            <Text style={styles.eyebrow}>AI ASSISTANT</Text>
+            <Text style={styles.heading}>Ask LMS AI</Text>
+            <TextInput
+              multiline
+              numberOfLines={5}
+              onChangeText={setAiMessage}
+              placeholder="Ask a question or describe what you need..."
+              style={[styles.input, styles.textArea]}
+              value={aiMessage}
+            />
+            <ActionButton
+              title={generatingAi ? 'Generating...' : 'Generate'}
+              onPress={() => { void generateAi(); }}
+              disabled={generatingAi || !aiMessage.trim()}
+            />
+            {aiResponse ? (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Response</Text>
+                <Text style={styles.bodyText}>{aiResponse}</Text>
+              </View>
+            ) : null}
           </>
         ) : null}
 
