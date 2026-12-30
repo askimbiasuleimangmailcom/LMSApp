@@ -386,6 +386,8 @@ export default function LearningHub({
   }>>([]);
   const [selectedCustomTableId, setSelectedCustomTableId] = useState('');
   const [customTableRowValues, setCustomTableRowValues] = useState('');
+  const [customColumnLabel, setCustomColumnLabel] = useState('');
+  const [customColumnType, setCustomColumnType] = useState('text');
   const [sheetCells, setSheetCells] = useState<Record<string, { v?: unknown; f?: string }>>({});
   const [cellAddress, setCellAddress] = useState('row:0:0');
   const [cellValue, setCellValue] = useState('');
@@ -2280,6 +2282,31 @@ export default function LearningHub({
     }
   };
 
+  const addCustomTableColumn = async () => {
+    if (!selectedCustomTableId) return;
+    setSchoolRecordsLoading(true);
+    setError('');
+    try {
+      await apiRequest(`/school/custom-tables/${selectedCustomTableId}/columns`, {
+        token,
+        method: 'POST',
+        body: {
+          label: customColumnLabel,
+          type: customColumnType,
+          required: false,
+        },
+      });
+      setCustomColumnLabel('');
+      setNotice('Custom table column added.');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to add custom table column.');
+    } finally {
+      setSchoolRecordsLoading(false);
+    }
+  };
+
   const loadSchoolAudit = async () => {
     setSchoolRecordsLoading(true);
     setError('');
@@ -4068,6 +4095,32 @@ export default function LearningHub({
                         title="Create row"
                         onPress={() => { void createCustomTableRow(); }}
                         disabled={!customTableRowValues.trim()}
+                      />
+                    </View>
+                  ) : null}
+                  {selectedCustomTableId ? (
+                    <View style={styles.card}>
+                      <Text style={styles.cardTitle}>Add column</Text>
+                      <Text style={styles.label}>Column label</Text>
+                      <TextInput
+                        onChangeText={setCustomColumnLabel}
+                        style={styles.input}
+                        value={customColumnLabel}
+                      />
+                      <View style={styles.switcher}>
+                        {['text', 'number', 'date', 'boolean'].map((type) => (
+                          <ActionButton
+                            key={type}
+                            title={type}
+                            onPress={() => setCustomColumnType(type)}
+                            secondary={customColumnType !== type}
+                          />
+                        ))}
+                      </View>
+                      <ActionButton
+                        title="Add column"
+                        onPress={() => { void addCustomTableColumn(); }}
+                        disabled={!customColumnLabel.trim()}
                       />
                     </View>
                   ) : null}
