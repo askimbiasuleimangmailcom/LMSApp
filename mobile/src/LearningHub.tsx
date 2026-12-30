@@ -358,6 +358,10 @@ export default function LearningHub({
   const [schoolRecords, setSchoolRecords] = useState<Array<Record<string, unknown>>>([]);
   const [schoolRecordsType, setSchoolRecordsType] = useState<'attendance' | 'fees' | 'results'>('attendance');
   const [schoolRecordsLoading, setSchoolRecordsLoading] = useState(false);
+  const [attendanceDate, setAttendanceDate] = useState('');
+  const [attendanceStatus, setAttendanceStatus] = useState('Present');
+  const [attendanceStudentId, setAttendanceStudentId] = useState('');
+  const [attendanceClassId, setAttendanceClassId] = useState('');
   const [announcementTitle, setAnnouncementTitle] = useState('');
   const [announcementBody, setAnnouncementBody] = useState('');
   const [announcementSaving, setAnnouncementSaving] = useState(false);
@@ -1402,6 +1406,30 @@ export default function LearningHub({
         ? requestError.message
         : 'Unable to load school records.');
     } finally {
+      setSchoolRecordsLoading(false);
+    }
+  };
+
+  const saveAttendance = async () => {
+    setSchoolRecordsLoading(true);
+    setError('');
+    try {
+      await apiRequest('/school/attendance', {
+        token,
+        method: 'POST',
+        body: {
+          student: attendanceStudentId,
+          class: attendanceClassId,
+          date: attendanceDate,
+          status: attendanceStatus,
+        },
+      });
+      setNotice('Attendance saved.');
+      await loadSchoolRecords('attendance');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to save attendance.');
       setSchoolRecordsLoading(false);
     }
   };
@@ -2454,6 +2482,47 @@ export default function LearningHub({
                 />
               ))}
             </View>
+            {schoolRecordsType === 'attendance' ? (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Save attendance</Text>
+                <Text style={styles.label}>Student ID</Text>
+                <TextInput
+                  autoCapitalize="none"
+                  onChangeText={setAttendanceStudentId}
+                  style={styles.input}
+                  value={attendanceStudentId}
+                />
+                <Text style={styles.label}>Class ID</Text>
+                <TextInput
+                  autoCapitalize="none"
+                  onChangeText={setAttendanceClassId}
+                  style={styles.input}
+                  value={attendanceClassId}
+                />
+                <Text style={styles.label}>Date (YYYY-MM-DD)</Text>
+                <TextInput
+                  autoCapitalize="none"
+                  onChangeText={setAttendanceDate}
+                  style={styles.input}
+                  value={attendanceDate}
+                />
+                <View style={styles.switcher}>
+                  {['Present', 'Absent', 'Late', 'Excused'].map((status) => (
+                    <ActionButton
+                      key={status}
+                      title={status}
+                      onPress={() => setAttendanceStatus(status)}
+                      secondary={attendanceStatus !== status}
+                    />
+                  ))}
+                </View>
+                <ActionButton
+                  title="Save attendance"
+                  onPress={() => { void saveAttendance(); }}
+                  disabled={!attendanceStudentId || !attendanceClassId || !attendanceDate}
+                />
+              </View>
+            ) : null}
             {schoolRecordsLoading ? <ActivityIndicator color={brand} /> : null}
             {schoolRecords.map((record, index) => {
               const student = record.student as { firstName?: string; lastName?: string } | undefined;
