@@ -16,7 +16,13 @@ import * as FileSystem from 'expo-file-system/legacy';
 import * as Network from 'expo-network';
 import * as SecureStore from 'expo-secure-store';
 import * as Sharing from 'expo-sharing';
-import { ApiError, apiRequest, getApiUrl, uploadProfilePhoto } from './api';
+import {
+  ApiError,
+  apiRequest,
+  getApiUrl,
+  uploadCourseThumbnail,
+  uploadProfilePhoto,
+} from './api';
 import {
   cacheOfflineValue,
   clearExpiredOfflineData,
@@ -449,6 +455,9 @@ export default function LearningHub({
   });
   const [savingBranding, setSavingBranding] = useState(false);
   const [profilePhotoUri, setProfilePhotoUri] = useState('');
+  const [lessonEditText, setLessonEditText] = useState('');
+  const [lessonEditTitle, setLessonEditTitle] = useState('');
+  const [courseThumbnailUri, setCourseThumbnailUri] = useState('');
   const [twoFactorMethods, setTwoFactorMethods] = useState<string[]>([]);
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const [twoFactorSetupRequired, setTwoFactorSetupRequired] = useState(false);
@@ -1442,6 +1451,61 @@ export default function LearningHub({
       setError(requestError instanceof Error
         ? requestError.message
         : 'Unable to update lesson.');
+    } finally {
+      setLoadingSection(false);
+    }
+  };
+
+  const editCourseLesson = (lesson: Lesson) => {
+    setLessonEditTitle(lesson.title);
+    setLessonEditText(lesson.content || '');
+  };
+
+  const saveCourseLessonEdit = async () => {
+    if (!selectedLesson) return;
+    await updateCourseLesson({
+      ...selectedLesson,
+      title: lessonEditTitle,
+      content: lessonEditText,
+    });
+  };
+
+  const chooseCourseThumbnail = async () => {
+    setError('');
+    const result = await DocumentPicker.getDocumentAsync({
+      type: ['image/jpeg', 'image/png', 'image/webp'],
+      copyToCacheDirectory: true,
+    });
+    if (result.canceled || !result.assets[0]) return;
+    const asset = result.assets[0];
+    if (asset.size && asset.size > 5 * 1024 * 1024) {
+      setError('Choose a course thumbnail no larger than 5 MB.');
+      return;
+    }
+    setCourseThumbnailUri(asset.uri);
+  };
+
+  const saveCourseThumbnail = async () => {
+    if (!activeCourse || !courseThumbnailUri) return;
+    setLoadingSection(true);
+    setError('');
+    try {
+      const response = await uploadCourseThumbnail<{ thumbnail: string }>(
+        courseThumbnailUri,
+        token,
+      );
+      await apiRequest(`/courses/${activeCourse._id}`, {
+        token,
+        method: 'PUT',
+        body: { thumbnail: response.thumbnail },
+      });
+      setActiveCourse((course) => course ? { ...course, thumbnail: response.thumbnail } : course);
+      setCourseThumbnailUri('');
+      setNotice('Course thumbnail updated.');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to update course thumbnail.');
     } finally {
       setLoadingSection(false);
     }
@@ -3749,6 +3813,22 @@ export default function LearningHub({
                 ) : (
                   <>
                     <Text style={styles.bodyText}>{displayText(activeCourse.description)}</Text>
+                    {!isStudent ? (
+                      <>
+                        <ActionButton
+                          title={courseThumbnailUri ? 'Thumbnail selected' : 'Choose course thumbnail'}
+                          onPress={() => { void chooseCourseThumbnail(); }}
+                          secondary
+                        />
+                        {courseThumbnailUri ? (
+                          <ActionButton
+                            title={loadingSection ? 'Uploading...' : 'Upload thumbnail'}
+                            onPress={() => { void saveCourseThumbnail(); }}
+                            disabled={loadingSection}
+                          />
+                        ) : null}
+                      </>
+                    ) : null}
                     {isStudent ? (
                       <Text style={styles.progressText}>{progress}% complete</Text>
                     ) : null}
@@ -3916,6 +3996,31 @@ export default function LearningHub({
                             <Text style={styles.cardTitle}>{selectedLesson.title}</Text>
                             {selectedLesson.content ? (
                               <Text style={styles.bodyText}>{displayText(selectedLesson.content)}</Text>
+                            ) : null}
+                            {!isStudent ? (
+                              <>
+                                <Text style={styles.label}>Lesson title</Text>
+                                <TextInput
+                                  onChangeText={setLessonEditTitle}
+                                  onFocus={() => editCourseLesson(selectedLesson)}
+                                  style={styles.input}
+                                  value={lessonEditTitle || selectedLesson.title}
+                                />
+                                <Text style={styles.label}>Lesson content</Text>
+                                <TextInput
+                                  multiline
+                                  numberOfLines={8}
+                                  onChangeText={setLessonEditText}
+                                  onFocus={() => editCourseLesson(selectedLesson)}
+                                  style={[styles.input, styles.textArea]}
+                                  value={lessonEditText || selectedLesson.content || ''}
+                                />
+                                <ActionButton
+                                  title={loadingSection ? 'Saving...' : 'Save lesson'}
+                                  onPress={() => { void saveCourseLessonEdit(); }}
+                                  disabled={loadingSection}
+                                />
+                              </>
                             ) : <Text style={styles.muted}>No lesson text is available.</Text>}
                           </View>
                         ) : null}

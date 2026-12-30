@@ -120,3 +120,30 @@ export const uploadProfilePhoto = async <T,>(
   if (data === null) throw new Error('The LMS API returned an empty response.');
   return data as T;
 };
+
+export const uploadCourseThumbnail = async <T,>(
+  fileUri: string,
+  token: string,
+): Promise<T> => {
+  const response = await FileSystem.uploadAsync(getApiUrl('/courses/thumbnail'), fileUri, {
+    uploadType: FileSystem.FileSystemUploadType.MULTIPART,
+    httpMethod: 'POST',
+    fieldName: 'thumbnail',
+    headers: { Accept: 'application/json', Authorization: `Bearer ${token}` },
+  });
+  let data: unknown;
+  try {
+    data = response.body ? JSON.parse(response.body) : null;
+  } catch {
+    throw new Error('The LMS API returned an invalid thumbnail response.');
+  }
+  if (response.status < 200 || response.status >= 300) {
+    const message = data && typeof data === 'object' && 'message' in data &&
+      typeof data.message === 'string'
+      ? data.message
+      : `The LMS API request failed (${response.status}).`;
+    throw new ApiError(message, response.status);
+  }
+  if (data === null) throw new Error('The LMS API returned an empty response.');
+  return data as T;
+};
