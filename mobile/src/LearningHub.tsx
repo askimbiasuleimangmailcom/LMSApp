@@ -422,6 +422,9 @@ export default function LearningHub({
   }>>([]);
   const [loadingAdminCourses, setLoadingAdminCourses] = useState(false);
   const [updatingAdminCourseId, setUpdatingAdminCourseId] = useState('');
+  const [adminEnrollmentStudentId, setAdminEnrollmentStudentId] = useState('');
+  const [adminEnrollmentCourseId, setAdminEnrollmentCourseId] = useState('');
+  const [adminEnrollmentSaving, setAdminEnrollmentSaving] = useState(false);
   const [announcementTitle, setAnnouncementTitle] = useState('');
   const [announcementBody, setAnnouncementBody] = useState('');
   const [announcementSaving, setAnnouncementSaving] = useState(false);
@@ -1821,6 +1824,30 @@ export default function LearningHub({
     }
   };
 
+  const createAdminEnrollment = async () => {
+    setAdminEnrollmentSaving(true);
+    setError('');
+    try {
+      await apiRequest('/admin/enrollments', {
+        token,
+        method: 'POST',
+        body: {
+          studentId: adminEnrollmentStudentId,
+          courseId: adminEnrollmentCourseId,
+        },
+      });
+      setNotice('Enrollment created.');
+      setAdminEnrollmentStudentId('');
+      setAdminEnrollmentCourseId('');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to create enrollment.');
+    } finally {
+      setAdminEnrollmentSaving(false);
+    }
+  };
+
   const saveWorkbookCell = async () => {
     if (!selectedWorkbook || !selectedSheetId) return;
     setWorkbooksLoading(true);
@@ -2458,6 +2485,30 @@ export default function LearningHub({
                   <Text style={styles.cardTitle}>Enrollments</Text>
                   <Text style={styles.bodyText}>{adminMetrics.enrollments.total} total</Text>
                 </View>
+                {user.role === 'superadmin' ? (
+                  <View style={styles.card}>
+                    <Text style={styles.cardTitle}>Create enrollment</Text>
+                    <Text style={styles.label}>Student ID</Text>
+                    <TextInput
+                      autoCapitalize="none"
+                      onChangeText={setAdminEnrollmentStudentId}
+                      style={styles.input}
+                      value={adminEnrollmentStudentId}
+                    />
+                    <Text style={styles.label}>Course ID</Text>
+                    <TextInput
+                      autoCapitalize="none"
+                      onChangeText={setAdminEnrollmentCourseId}
+                      style={styles.input}
+                      value={adminEnrollmentCourseId}
+                    />
+                    <ActionButton
+                      title={adminEnrollmentSaving ? 'Creating...' : 'Create enrollment'}
+                      onPress={() => { void createAdminEnrollment(); }}
+                      disabled={adminEnrollmentSaving || !adminEnrollmentStudentId || !adminEnrollmentCourseId}
+                    />
+                  </View>
+                ) : null}
                 <View style={styles.card}>
                   <View style={styles.sectionHeading}>
                     <Text style={styles.cardTitle}>Course administration</Text>
