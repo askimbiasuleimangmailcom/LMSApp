@@ -393,6 +393,20 @@ export default function LearningHub({
     location?: string;
     schoolClass?: { name?: string };
   }>>([]);
+  const [schoolReports, setSchoolReports] = useState<Array<{
+    _id: string;
+    name?: string;
+    type?: string;
+    description?: string;
+  }>>([]);
+  const [schoolAuditEntries, setSchoolAuditEntries] = useState<Array<{
+    _id: string;
+    action?: string;
+    actorName?: string;
+    entityName?: string;
+    details?: string;
+    createdAt?: string;
+  }>>([]);
   const [announcementTitle, setAnnouncementTitle] = useState('');
   const [announcementBody, setAnnouncementBody] = useState('');
   const [announcementSaving, setAnnouncementSaving] = useState(false);
@@ -1620,6 +1634,47 @@ export default function LearningHub({
     }
   };
 
+  const loadSchoolReports = async () => {
+    setSchoolRecordsLoading(true);
+    setError('');
+    try {
+      const response = await apiRequest<{
+        reports: Array<{ _id: string; name?: string; type?: string; description?: string }>;
+      }>('/school/reports', { token });
+      setSchoolReports(response.reports);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to load school reports.');
+    } finally {
+      setSchoolRecordsLoading(false);
+    }
+  };
+
+  const loadSchoolAudit = async () => {
+    setSchoolRecordsLoading(true);
+    setError('');
+    try {
+      const response = await apiRequest<{
+        logs: Array<{
+          _id: string;
+          action?: string;
+          actorName?: string;
+          entityName?: string;
+          details?: string;
+          createdAt?: string;
+        }>;
+      }>('/school/audit-history?page=1&limit=100', { token });
+      setSchoolAuditEntries(response.logs);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to load school audit history.');
+    } finally {
+      setSchoolRecordsLoading(false);
+    }
+  };
+
   const saveWorkbookCell = async () => {
     if (!selectedWorkbook || !selectedSheetId) return;
     setWorkbooksLoading(true);
@@ -2730,6 +2785,45 @@ export default function LearningHub({
                 <Text style={styles.muted}>Tap Refresh to load timetable entries.</Text>
               ) : null}
             </View>
+            {(user.role === 'admin' || user.role === 'superadmin') ? (
+              <>
+                <View style={styles.card}>
+                  <View style={styles.sectionHeading}>
+                    <Text style={styles.cardTitle}>Saved reports</Text>
+                    <Pressable accessibilityRole="button" onPress={() => { void loadSchoolReports(); }}>
+                      <Text style={styles.linkText}>Load</Text>
+                    </Pressable>
+                  </View>
+                  {schoolReports.map((report) => (
+                    <View key={report._id} style={styles.card}>
+                      <Text style={styles.cardTitle}>{report.name || 'Saved report'}</Text>
+                      {report.type ? <Text style={styles.muted}>{report.type}</Text> : null}
+                      {report.description ? <Text style={styles.bodyText}>{report.description}</Text> : null}
+                    </View>
+                  ))}
+                  {!schoolReports.length ? <Text style={styles.muted}>Load saved school reports.</Text> : null}
+                </View>
+                <View style={styles.card}>
+                  <View style={styles.sectionHeading}>
+                    <Text style={styles.cardTitle}>Audit history</Text>
+                    <Pressable accessibilityRole="button" onPress={() => { void loadSchoolAudit(); }}>
+                      <Text style={styles.linkText}>Load</Text>
+                    </Pressable>
+                  </View>
+                  {schoolAuditEntries.map((entry) => (
+                    <View key={entry._id} style={styles.card}>
+                      <Text style={styles.cardTitle}>{entry.action || 'Audit event'}</Text>
+                      <Text style={styles.muted}>
+                        {[entry.actorName, entry.entityName].filter(Boolean).join(' · ')}
+                      </Text>
+                      {entry.details ? <Text style={styles.bodyText}>{entry.details}</Text> : null}
+                      {entry.createdAt ? <Text style={styles.muted}>{formatDate(entry.createdAt)}</Text> : null}
+                    </View>
+                  ))}
+                  {!schoolAuditEntries.length ? <Text style={styles.muted}>Load recent school audit events.</Text> : null}
+                </View>
+              </>
+            ) : null}
             <View style={styles.switcher}>
               {(['attendance', 'fees', 'results'] as const).map((type) => (
                 <ActionButton
