@@ -478,6 +478,9 @@ export default function LearningHub({
   const [assignmentTitle, setAssignmentTitle] = useState('');
   const [assignmentInstructions, setAssignmentInstructions] = useState('');
   const [assignmentDueAt, setAssignmentDueAt] = useState('');
+  const [assignmentEditTitle, setAssignmentEditTitle] = useState('');
+  const [assignmentEditInstructions, setAssignmentEditInstructions] = useState('');
+  const [assignmentEditDueAt, setAssignmentEditDueAt] = useState('');
   const [lessonVideoUrl, setLessonVideoUrl] = useState('');
   const [lessonDuration, setLessonDuration] = useState('1');
   const [lessonObjectives, setLessonObjectives] = useState('');
@@ -2620,9 +2623,9 @@ export default function LearningHub({
         token,
         method: 'PATCH',
         body: {
-          title: `${assignment.title} (edited)`,
-          instructions: assignment.instructions,
-          dueAt: assignment.dueAt,
+          title: assignmentEditTitle || `${assignment.title} (edited)`,
+          instructions: assignmentEditInstructions || assignment.instructions,
+          dueAt: assignmentEditDueAt || assignment.dueAt,
           maxPoints: assignment.maxPoints,
         },
       });
@@ -4621,9 +4624,35 @@ export default function LearningHub({
                     <>
                       <ActionButton
                         title="Edit title"
-                        onPress={() => { void updateCourseAssignment(assignment); }}
+                        onPress={() => {
+                          setAssignmentEditTitle(assignment.title);
+                          setAssignmentEditInstructions(assignment.instructions);
+                          setAssignmentEditDueAt(assignment.dueAt);
+                        }}
                         secondary
                       />
+                      {assignmentEditTitle === assignment.title ? (
+                        <View style={styles.card}>
+                          <Text style={styles.label}>Assignment title</Text>
+                          <TextInput
+                            onChangeText={setAssignmentEditTitle}
+                            style={styles.input}
+                            value={assignmentEditTitle}
+                          />
+                          <Text style={styles.label}>Instructions</Text>
+                          <TextInput
+                            multiline
+                            numberOfLines={5}
+                            onChangeText={setAssignmentEditInstructions}
+                            style={[styles.input, styles.textArea]}
+                            value={assignmentEditInstructions}
+                          />
+                          <ActionButton
+                            title="Save assignment"
+                            onPress={() => { void updateCourseAssignment(assignment); }}
+                          />
+                        </View>
+                      ) : null}
                       <ActionButton
                         title="Delete assignment"
                         onPress={() => { void deleteCourseAssignment(assignment._id); }}
