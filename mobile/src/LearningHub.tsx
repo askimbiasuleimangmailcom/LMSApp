@@ -415,6 +415,13 @@ export default function LearningHub({
     details?: string;
     createdAt?: string;
   }>>([]);
+  const [adminCourses, setAdminCourses] = useState<Array<{
+    _id: string;
+    title: string;
+    status?: string;
+  }>>([]);
+  const [loadingAdminCourses, setLoadingAdminCourses] = useState(false);
+  const [updatingAdminCourseId, setUpdatingAdminCourseId] = useState('');
   const [announcementTitle, setAnnouncementTitle] = useState('');
   const [announcementBody, setAnnouncementBody] = useState('');
   const [announcementSaving, setAnnouncementSaving] = useState(false);
@@ -1775,6 +1782,45 @@ export default function LearningHub({
     }
   };
 
+  const loadAdminCourses = async () => {
+    setLoadingAdminCourses(true);
+    setError('');
+    try {
+      const response = await apiRequest<{
+        courses: Array<{ _id: string; title: string; status?: string }>;
+      }>('/admin/courses?page=1&limit=100', { token });
+      setAdminCourses(response.courses);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to load admin courses.');
+    } finally {
+      setLoadingAdminCourses(false);
+    }
+  };
+
+  const archiveAdminCourse = async (courseId: string) => {
+    setUpdatingAdminCourseId(courseId);
+    setError('');
+    try {
+      await apiRequest(`/admin/courses/${courseId}`, {
+        token,
+        method: 'PATCH',
+        body: { status: 'archived' },
+      });
+      setAdminCourses((courses) => courses.map((course) => course._id === courseId
+        ? { ...course, status: 'archived' }
+        : course));
+      setNotice('Course archived.');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to archive course.');
+    } finally {
+      setUpdatingAdminCourseId('');
+    }
+  };
+
   const saveWorkbookCell = async () => {
     if (!selectedWorkbook || !selectedSheetId) return;
     setWorkbooksLoading(true);
@@ -2411,6 +2457,29 @@ export default function LearningHub({
                 <View style={styles.card}>
                   <Text style={styles.cardTitle}>Enrollments</Text>
                   <Text style={styles.bodyText}>{adminMetrics.enrollments.total} total</Text>
+                </View>
+                <View style={styles.card}>
+                  <View style={styles.sectionHeading}>
+                    <Text style={styles.cardTitle}>Course administration</Text>
+                    <Pressable accessibilityRole="button" onPress={() => { void loadAdminCourses(); }}>
+                      <Text style={styles.linkText}>Load</Text>
+                    </Pressable>
+                  </View>
+                  {loadingAdminCourses ? <ActivityIndicator color={brand} /> : null}
+                  {adminCourses.map((course) => (
+                    <View key={course._id} style={styles.card}>
+                      <Text style={styles.cardTitle}>{course.title}</Text>
+                      <Text style={styles.muted}>{course.status || 'status unavailable'}</Text>
+                      {course.status !== 'archived' ? (
+                        <ActionButton
+                          title={updatingAdminCourseId === course._id ? 'Archiving...' : 'Archive'}
+                          onPress={() => { void archiveAdminCourse(course._id); }}
+                          disabled={updatingAdminCourseId === course._id}
+                          secondary
+                        />
+                      ) : null}
+                    </View>
+                  ))}
                 </View>
                 <View style={styles.card}>
                   <View style={styles.sectionHeading}>
