@@ -1366,6 +1366,30 @@ export default function LearningHub({
     }
   };
 
+  const deleteCourseLesson = async (lessonId: string) => {
+    if (!activeCourse) return;
+    setLoadingSection(true);
+    setError('');
+    try {
+      await apiRequest(`/courses/${activeCourse._id}/lessons/${lessonId}`, {
+        token,
+        method: 'DELETE',
+      });
+      setActiveCourse((course) => course ? {
+        ...course,
+        lessons: (course.lessons || []).filter((lesson) => lesson._id !== lessonId),
+      } : course);
+      if (selectedLessonId === lessonId) setSelectedLessonId('');
+      setNotice('Lesson deleted.');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to delete lesson.');
+    } finally {
+      setLoadingSection(false);
+    }
+  };
+
   const enrollInCourse = async () => {
     if (!activeCourse) return;
     setStartingPayment(true);
@@ -3791,6 +3815,15 @@ export default function LearningHub({
                               <Text style={styles.cardTitle}>{lesson.title}</Text>
                               {lesson.chapterTitle ? <Text style={styles.muted}>{lesson.chapterTitle}</Text> : null}
                             </View>
+                            {!isStudent ? (
+                              <Pressable
+                                accessibilityRole="button"
+                                onPress={() => { void deleteCourseLesson(lesson._id); }}
+                                disabled={loadingSection}
+                              >
+                                <Text style={styles.errorText}>Delete</Text>
+                              </Pressable>
+                            ) : null}
                           </Pressable>
                         ))}
                         {selectedLesson ? (
