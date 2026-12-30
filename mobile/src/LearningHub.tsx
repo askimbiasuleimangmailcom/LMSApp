@@ -2348,6 +2348,25 @@ export default function LearningHub({
     }
   };
 
+  const deleteCourseResource = async (resourceId: string) => {
+    setLoadingSection(true);
+    setError('');
+    try {
+      await apiRequest(`/learning-tools/resources/${resourceId}`, {
+        token,
+        method: 'DELETE',
+      });
+      setResources((current) => current.filter((resource) => resource._id !== resourceId));
+      setNotice('Course resource removed.');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to remove course resource.');
+    } finally {
+      setLoadingSection(false);
+    }
+  };
+
   const downloadResource = async (resource: CourseResource) => {
     if (!activeCourse || resource.type !== 'file') return;
     if (!isOnline) {
@@ -4345,6 +4364,13 @@ export default function LearningHub({
                       secondary
                     />
                   )}
+                  {!isStudent ? (
+                    <ActionButton
+                      title="Remove resource"
+                      onPress={() => { void deleteCourseResource(resource._id); }}
+                      secondary
+                    />
+                  ) : null}
                 </View>
               );
             })}
