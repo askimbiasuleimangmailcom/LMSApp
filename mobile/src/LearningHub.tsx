@@ -475,6 +475,9 @@ export default function LearningHub({
   const [scheduleTitle, setScheduleTitle] = useState('');
   const [scheduleStartsAt, setScheduleStartsAt] = useState('');
   const [scheduleEndsAt, setScheduleEndsAt] = useState('');
+  const [assignmentTitle, setAssignmentTitle] = useState('');
+  const [assignmentInstructions, setAssignmentInstructions] = useState('');
+  const [assignmentDueAt, setAssignmentDueAt] = useState('');
   const [lessonVideoUrl, setLessonVideoUrl] = useState('');
   const [lessonDuration, setLessonDuration] = useState('1');
   const [lessonObjectives, setLessonObjectives] = useState('');
@@ -2561,6 +2564,35 @@ export default function LearningHub({
     }
   };
 
+  const createCourseAssignment = async () => {
+    if (!activeCourse) return;
+    setLoadingSection(true);
+    setError('');
+    try {
+      await apiRequest('/learning-tools/assignments', {
+        token,
+        method: 'POST',
+        body: {
+          courseId: activeCourse._id,
+          title: assignmentTitle,
+          instructions: assignmentInstructions,
+          dueAt: new Date(assignmentDueAt).toISOString(),
+        },
+      });
+      setAssignmentTitle('');
+      setAssignmentInstructions('');
+      setAssignmentDueAt('');
+      setNotice('Assignment created.');
+      await loadAssignments();
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to create assignment.');
+    } finally {
+      setLoadingSection(false);
+    }
+  };
+
   const openAssignment = async (assignment: Assignment) => {
     setActiveAssignment(assignment);
     setAssignmentText(assignment.submission?.text || '');
@@ -4502,6 +4534,33 @@ export default function LearningHub({
             <ActionButton title="Back to course" onPress={() => setScreen('course')} secondary />
             <Text style={styles.eyebrow}>COURSE WORK</Text>
             <Text style={styles.heading}>Assignments</Text>
+            {!isStudent ? (
+              <View style={styles.card}>
+                <Text style={styles.cardTitle}>Create assignment</Text>
+                <Text style={styles.label}>Title</Text>
+                <TextInput onChangeText={setAssignmentTitle} style={styles.input} value={assignmentTitle} />
+                <Text style={styles.label}>Instructions</Text>
+                <TextInput
+                  multiline
+                  numberOfLines={5}
+                  onChangeText={setAssignmentInstructions}
+                  style={[styles.input, styles.textArea]}
+                  value={assignmentInstructions}
+                />
+                <Text style={styles.label}>Due (YYYY-MM-DDTHH:mm)</Text>
+                <TextInput
+                  autoCapitalize="none"
+                  onChangeText={setAssignmentDueAt}
+                  style={styles.input}
+                  value={assignmentDueAt}
+                />
+                <ActionButton
+                  title="Create assignment"
+                  onPress={() => { void createCourseAssignment(); }}
+                  disabled={!assignmentTitle || !assignmentDueAt}
+                />
+              </View>
+            ) : null}
             {loadingSection ? <ActivityIndicator color={brand} /> : null}
             {assignments.map((assignment) => {
               const draft = offlineDrafts.find((item) => item.id === `assignment:${assignment._id}`);
