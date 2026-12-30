@@ -924,6 +924,24 @@ export default function LearningHub({
     }
   };
 
+  const resetAdminUserTwoFactor = async (target: AdminUser) => {
+    setUpdatingAdminUserId(target._id);
+    setError('');
+    try {
+      const response = await apiRequest<{ message?: string }>(
+        `/admin/users/${target._id}/two-factor/reset`,
+        { token, method: 'POST' },
+      );
+      setNotice(response.message || `Two-factor reset for ${target.name}.`);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to reset two-factor authentication.');
+    } finally {
+      setUpdatingAdminUserId('');
+    }
+  };
+
   const openProfile = () => {
     const profile = user.profile && typeof user.profile === 'object'
       ? user.profile
@@ -2583,6 +2601,14 @@ export default function LearningHub({
                       onPress={() => { void updateAdminUserStatus(target); }}
                       disabled={updating}
                     />
+                    {user.role === 'superadmin' ? (
+                      <ActionButton
+                        title="Reset 2FA"
+                        onPress={() => { void resetAdminUserTwoFactor(target); }}
+                        disabled={updating}
+                        secondary
+                      />
+                    ) : null}
                   </View>
                 </View>
               );
