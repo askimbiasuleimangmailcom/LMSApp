@@ -1390,6 +1390,34 @@ export default function LearningHub({
     }
   };
 
+  const moveCourseLesson = async (lessonIndex: number, direction: -1 | 1) => {
+    if (!activeCourse) return;
+    const targetIndex = lessonIndex + direction;
+    const currentLessons = activeCourse.lessons || [];
+    if (targetIndex < 0 || targetIndex >= currentLessons.length) return;
+    const reordered = [...currentLessons];
+    [reordered[lessonIndex], reordered[targetIndex]] = [reordered[targetIndex], reordered[lessonIndex]];
+    setLoadingSection(true);
+    setError('');
+    try {
+      const response = await apiRequest<{ lessons: Lesson[] }>(
+        `/courses/${activeCourse._id}/lessons/reorder`,
+        {
+          token,
+          method: 'PATCH',
+          body: { lessonIds: reordered.map((lesson) => lesson._id) },
+        },
+      );
+      setActiveCourse((course) => course ? { ...course, lessons: response.lessons } : course);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to reorder lessons.');
+    } finally {
+      setLoadingSection(false);
+    }
+  };
+
   const enrollInCourse = async () => {
     if (!activeCourse) return;
     setStartingPayment(true);
@@ -3816,13 +3844,29 @@ export default function LearningHub({
                               {lesson.chapterTitle ? <Text style={styles.muted}>{lesson.chapterTitle}</Text> : null}
                             </View>
                             {!isStudent ? (
-                              <Pressable
-                                accessibilityRole="button"
-                                onPress={() => { void deleteCourseLesson(lesson._id); }}
-                                disabled={loadingSection}
-                              >
-                                <Text style={styles.errorText}>Delete</Text>
-                              </Pressable>
+                              <View style={styles.switcher}>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  onPress={() => { void moveCourseLesson(index, -1); }}
+                                  disabled={loadingSection || index === 0}
+                                >
+                                  <Text style={styles.linkText}>Up</Text>
+                                </Pressable>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  onPress={() => { void moveCourseLesson(index, 1); }}
+                                  disabled={loadingSection || index === lessons.length - 1}
+                                >
+                                  <Text style={styles.linkText}>Down</Text>
+                                </Pressable>
+                                <Pressable
+                                  accessibilityRole="button"
+                                  onPress={() => { void deleteCourseLesson(lesson._id); }}
+                                  disabled={loadingSection}
+                                >
+                                  <Text style={styles.errorText}>Delete</Text>
+                                </Pressable>
+                              </View>
                             ) : null}
                           </Pressable>
                         ))}
