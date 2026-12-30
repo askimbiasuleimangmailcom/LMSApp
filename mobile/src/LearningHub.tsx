@@ -460,6 +460,9 @@ export default function LearningHub({
   const [lessonEditTitle, setLessonEditTitle] = useState('');
   const [courseThumbnailUri, setCourseThumbnailUri] = useState('');
   const [courseThumbnailOrientation, setCourseThumbnailOrientation] = useState('auto');
+  const [courseEditTitle, setCourseEditTitle] = useState('');
+  const [courseEditDescription, setCourseEditDescription] = useState('');
+  const [courseEditStatus, setCourseEditStatus] = useState('published');
   const [twoFactorMethods, setTwoFactorMethods] = useState<string[]>([]);
   const [twoFactorRequired, setTwoFactorRequired] = useState(false);
   const [twoFactorSetupRequired, setTwoFactorSetupRequired] = useState(false);
@@ -1290,6 +1293,9 @@ export default function LearningHub({
       const response = courseResult.value;
       setUsingCachedData(courseResult.fromCache);
       setActiveCourse(response.course);
+      setCourseEditTitle(response.course.title);
+      setCourseEditDescription(response.course.description || '');
+      setCourseEditStatus(response.course.status || 'published');
       setCourseHasAccess(response.hasAccess);
       setSelectedLessonId(response.course.lessons?.[0]?._id || '');
       if (user.role === 'student' && response.hasAccess) {
@@ -1339,6 +1345,31 @@ export default function LearningHub({
       setError(requestError instanceof Error
         ? requestError.message
         : 'Unable to delete course.');
+    }
+  };
+
+  const saveManagedCourse = async () => {
+    if (!activeCourse) return;
+    setLoadingSection(true);
+    setError('');
+    try {
+      const response = await apiRequest<{ course: Course }>(`/courses/${activeCourse._id}`, {
+        token,
+        method: 'PUT',
+        body: {
+          title: courseEditTitle,
+          description: courseEditDescription,
+          status: courseEditStatus,
+        },
+      });
+      setActiveCourse(response.course);
+      setNotice('Course details saved.');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to save course details.');
+    } finally {
+      setLoadingSection(false);
     }
   };
 
@@ -3834,6 +3865,35 @@ export default function LearningHub({
                     <Text style={styles.bodyText}>{displayText(activeCourse.description)}</Text>
                     {!isStudent ? (
                       <>
+                        <Text style={styles.label}>Course title</Text>
+                        <TextInput
+                          onChangeText={setCourseEditTitle}
+                          style={styles.input}
+                          value={courseEditTitle}
+                        />
+                        <Text style={styles.label}>Course description</Text>
+                        <TextInput
+                          multiline
+                          numberOfLines={6}
+                          onChangeText={setCourseEditDescription}
+                          style={[styles.input, styles.textArea]}
+                          value={courseEditDescription}
+                        />
+                        <View style={styles.switcher}>
+                          {['draft', 'published', 'archived'].map((status) => (
+                            <ActionButton
+                              key={status}
+                              title={status}
+                              onPress={() => setCourseEditStatus(status)}
+                              secondary={courseEditStatus !== status}
+                            />
+                          ))}
+                        </View>
+                        <ActionButton
+                          title={loadingSection ? 'Saving...' : 'Save course details'}
+                          onPress={() => { void saveManagedCourse(); }}
+                          disabled={loadingSection}
+                        />
                         <ActionButton
                           title={courseThumbnailUri ? 'Thumbnail selected' : 'Choose course thumbnail'}
                           onPress={() => { void chooseCourseThumbnail(); }}
