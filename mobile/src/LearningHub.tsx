@@ -2321,6 +2321,25 @@ export default function LearningHub({
     }
   };
 
+  const deleteScheduleEvent = async (eventId: string) => {
+    setLoadingSchedule(true);
+    setError('');
+    try {
+      await apiRequest(`/learning-tools/schedule/${eventId}`, {
+        token,
+        method: 'DELETE',
+      });
+      setScheduleEvents((events) => events.filter((event) => event._id !== eventId));
+      setNotice('Schedule event removed.');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to remove schedule event.');
+    } finally {
+      setLoadingSchedule(false);
+    }
+  };
+
   const loadResources = async () => {
     if (!activeCourse) return;
     setScreen('resources');
@@ -4010,6 +4029,13 @@ export default function LearningHub({
                         {event.endsAt ? <Text style={styles.muted}>Until {formatDate(event.endsAt)}</Text> : null}
                         {event.location ? <Text style={styles.muted}>{event.location}</Text> : null}
                         {event.description ? <Text style={styles.bodyText}>{displayText(event.description)}</Text> : null}
+                        {!isStudent ? (
+                          <ActionButton
+                            title="Remove event"
+                            onPress={() => { void deleteScheduleEvent(event._id); }}
+                            secondary
+                          />
+                        ) : null}
                       </View>
                     ))}
                     {!scheduleEvents.length && !loadingSchedule ? (
