@@ -308,6 +308,7 @@ export default function LearningHub({
     accessType: 'free',
     priceKes: '0',
     subscriptionDays: '30',
+    thumbnail: '',
   });
   const [savingCourse, setSavingCourse] = useState(false);
   const [aiMessage, setAiMessage] = useState('');
@@ -1579,6 +1580,7 @@ export default function LearningHub({
           ...courseDraft,
           priceKes,
           subscriptionDays,
+          thumbnail: courseDraft.thumbnail || undefined,
         },
       });
       setNotice(`Course created: ${response.course.title}`);
@@ -1589,6 +1591,7 @@ export default function LearningHub({
         accessType: 'free',
         priceKes: '0',
         subscriptionDays: '30',
+        thumbnail: '',
       });
       setReloadHome((value) => value + 1);
       setScreen('courses');
@@ -3201,6 +3204,14 @@ export default function LearningHub({
               onChangeText={(value) => setCourseDraft((current) => ({ ...current, description: value }))}
               style={[styles.input, styles.textArea]}
               value={courseDraft.description}
+            />
+            <Text style={styles.label}>Thumbnail URL</Text>
+            <TextInput
+              autoCapitalize="none"
+              onChangeText={(value) => setCourseDraft((current) => ({ ...current, thumbnail: value }))}
+              placeholder="Optional thumbnail URL"
+              style={styles.input}
+              value={courseDraft.thumbnail}
             />
             <Text style={styles.label}>Access type</Text>
             <View style={styles.switcher}>
