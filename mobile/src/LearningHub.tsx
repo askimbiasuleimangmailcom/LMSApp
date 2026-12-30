@@ -384,6 +384,15 @@ export default function LearningHub({
   const [timetableEnd, setTimetableEnd] = useState('09:00');
   const [timetableSubject, setTimetableSubject] = useState('');
   const [timetableLocation, setTimetableLocation] = useState('');
+  const [timetableEntries, setTimetableEntries] = useState<Array<{
+    _id: string;
+    dayOfWeek?: string;
+    startTime?: string;
+    endTime?: string;
+    subject?: string;
+    location?: string;
+    schoolClass?: { name?: string };
+  }>>([]);
   const [announcementTitle, setAnnouncementTitle] = useState('');
   const [announcementBody, setAnnouncementBody] = useState('');
   const [announcementSaving, setAnnouncementSaving] = useState(false);
@@ -1586,6 +1595,31 @@ export default function LearningHub({
     }
   };
 
+  const loadTimetable = async () => {
+    setSchoolRecordsLoading(true);
+    setError('');
+    try {
+      const response = await apiRequest<{
+        timetable: Array<{
+          _id: string;
+          dayOfWeek?: string;
+          startTime?: string;
+          endTime?: string;
+          subject?: string;
+          location?: string;
+          schoolClass?: { name?: string };
+        }>;
+      }>('/school/timetable', { token });
+      setTimetableEntries(response.timetable);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to load timetable.');
+    } finally {
+      setSchoolRecordsLoading(false);
+    }
+  };
+
   const saveWorkbookCell = async () => {
     if (!selectedWorkbook || !selectedSheetId) return;
     setWorkbooksLoading(true);
@@ -2676,6 +2710,26 @@ export default function LearningHub({
                 </View>
               </>
             ) : null}
+            <View style={styles.card}>
+              <View style={styles.sectionHeading}>
+                <Text style={styles.cardTitle}>School timetable</Text>
+                <Pressable accessibilityRole="button" onPress={() => { void loadTimetable(); }}>
+                  <Text style={styles.linkText}>Refresh</Text>
+                </Pressable>
+              </View>
+              {timetableEntries.map((entry) => (
+                <View key={entry._id} style={styles.card}>
+                  <Text style={styles.cardTitle}>{entry.subject || 'Timetable entry'}</Text>
+                  <Text style={styles.muted}>
+                    {entry.schoolClass?.name || 'Class'} · {entry.dayOfWeek || ''} · {entry.startTime || ''}-{entry.endTime || ''}
+                  </Text>
+                  {entry.location ? <Text style={styles.bodyText}>{entry.location}</Text> : null}
+                </View>
+              ))}
+              {!schoolRecordsLoading && !timetableEntries.length ? (
+                <Text style={styles.muted}>Tap Refresh to load timetable entries.</Text>
+              ) : null}
+            </View>
             <View style={styles.switcher}>
               {(['attendance', 'fees', 'results'] as const).map((type) => (
                 <ActionButton
