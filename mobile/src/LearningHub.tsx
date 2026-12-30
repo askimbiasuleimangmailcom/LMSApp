@@ -375,6 +375,11 @@ export default function LearningHub({
   const [selectedSheetId, setSelectedSheetId] = useState('');
   const [sheetPrompt, setSheetPrompt] = useState('');
   const [sheetAiResponse, setSheetAiResponse] = useState('');
+  const [customTables, setCustomTables] = useState<Array<{
+    _id: string;
+    name: string;
+  }>>([]);
+  const [customTableName, setCustomTableName] = useState('');
   const [sheetCells, setSheetCells] = useState<Record<string, { v?: unknown; f?: string }>>({});
   const [cellAddress, setCellAddress] = useState('row:0:0');
   const [cellValue, setCellValue] = useState('');
@@ -2165,6 +2170,44 @@ export default function LearningHub({
     }
   };
 
+  const loadCustomTables = async () => {
+    setSchoolRecordsLoading(true);
+    setError('');
+    try {
+      const response = await apiRequest<{
+        tables: Array<{ _id: string; name: string }>;
+      }>('/school/custom-tables', { token });
+      setCustomTables(response.tables);
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to load custom tables.');
+    } finally {
+      setSchoolRecordsLoading(false);
+    }
+  };
+
+  const createCustomTable = async () => {
+    setSchoolRecordsLoading(true);
+    setError('');
+    try {
+      const response = await apiRequest<{ table: { _id: string; name: string } }>('/school/custom-tables', {
+        token,
+        method: 'POST',
+        body: { name: customTableName },
+      });
+      setCustomTables((tables) => [response.table, ...tables]);
+      setCustomTableName('');
+      setNotice('Custom table created.');
+    } catch (requestError) {
+      setError(requestError instanceof Error
+        ? requestError.message
+        : 'Unable to create custom table.');
+    } finally {
+      setSchoolRecordsLoading(false);
+    }
+  };
+
   const loadSchoolAudit = async () => {
     setSchoolRecordsLoading(true);
     setError('');
@@ -3895,6 +3938,30 @@ export default function LearningHub({
             </View>
             {(user.role === 'admin' || user.role === 'superadmin') ? (
               <>
+                <View style={styles.card}>
+                  <View style={styles.sectionHeading}>
+                    <Text style={styles.cardTitle}>Custom tables</Text>
+                    <Pressable accessibilityRole="button" onPress={() => { void loadCustomTables(); }}>
+                      <Text style={styles.linkText}>Load</Text>
+                    </Pressable>
+                  </View>
+                  <Text style={styles.label}>New table name</Text>
+                  <TextInput
+                    onChangeText={setCustomTableName}
+                    style={styles.input}
+                    value={customTableName}
+                  />
+                  <ActionButton
+                    title="Create table"
+                    onPress={() => { void createCustomTable(); }}
+                    disabled={!customTableName.trim()}
+                  />
+                  {customTables.map((table) => (
+                    <View key={table._id} style={styles.card}>
+                      <Text style={styles.cardTitle}>{table.name}</Text>
+                    </View>
+                  ))}
+                </View>
                 <View style={styles.card}>
                   <View style={styles.sectionHeading}>
                     <Text style={styles.cardTitle}>Saved reports</Text>
